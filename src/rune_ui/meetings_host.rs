@@ -59,6 +59,14 @@ impl LocalMeetings {
             MeetingRequest::Rename { id, title } => crate::meeting::rename(&id, &title)
                 .map(|_| ())
                 .map_err(failed),
+            MeetingRequest::RenameSpeaker {
+                id,
+                speaker_id,
+                name,
+            } => crate::meeting::rename_speaker(&id, &speaker_id, &name).map_err(failed),
+            MeetingRequest::SaveSpeakerVoice { id, speaker_id } => {
+                crate::meeting::save_speaker_voice(&id, &speaker_id).map_err(failed)
+            }
             MeetingRequest::Trash(id) => crate::meeting::trash(&id).map_err(failed),
             MeetingRequest::Reveal(target) => {
                 // A file is selected in its folder; a recording folder opens
@@ -312,6 +320,8 @@ fn pane_meeting_with(
         microphone_warning: manifest.microphone.warning,
         transcript,
         imported: manifest.imported,
+        speakers: speakers(manifest),
+        speaker_note: manifest.speaker_note,
         // Sections come from the transcript lines, not the merged turns, as
         // the menu bar and `hex meetings show --chapter` read them.
         kept_for: (!meeting.status.is_active())
@@ -355,7 +365,7 @@ fn turns(entries: &[crate::meeting::TranscriptEntry], labels: crate::meeting::La
                 mine: turn.source == crate::meeting::MeetingSource::Microphone,
                 name: labels.of(&turn).name().cloned(),
                 start_ms: turn.start_ms,
-                text: turn.text,
+                text: turn.display_text().into_owned(),
                 pause_before_ms,
                 entries: covered,
             }
@@ -385,6 +395,32 @@ pub(crate) fn meeting_failed(
 /// Transcript lines could not be deleted; the Meetings pane says why.
 pub(crate) fn meeting_edit_failed(ui: &mut Ui, error: String) {
     ui.meetings.edit_error = Some(error);
+}
+
+/// The speakers the pane lists. Names the call app alone gave are shown in the
+/// transcript as ever; they get a list once Labs › Tell meeting speakers apart
+/// is on, or told this meeting's apart.
+fn speakers(manifest: &crate::meeting::MeetingManifest) -> Vec<super::meetings::SpeakerItem> {
+    use crate::meeting::NameSource;
+    let rows = manifest.speakers.rows();
+    let told_apart = rows
+        .iter()
+        .any(|row| !matches!(row.from, NameSource::CallApp | NameSource::Calendar));
+    if !told_apart && !crate::labs::meeting_diarization() {
+        return Vec::new();
+    }
+    rows.iter()
+        .map(|row| super::meetings::SpeakerItem {
+            id: row.id.to_string(),
+            name: row.name.as_str().to_owned(),
+            suggested: row
+                .suggestions
+                .iter()
+                .map(|suggestion| suggestion.name.as_str().to_owned())
+                .collect(),
+            voice_note: row.voice_note,
+        })
+        .collect()
 }
 
 #[cfg(test)]

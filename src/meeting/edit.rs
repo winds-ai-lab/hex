@@ -176,7 +176,7 @@ pub(super) fn delete_in(
         .as_ref()
         .is_some_and(|path| path.exists());
     match super::notes::rewrite_export_transcript(&mut manifest, &entries) {
-        Ok(()) => {
+        Ok(_) => {
             if had_export {
                 manifest.export_error = None;
             }

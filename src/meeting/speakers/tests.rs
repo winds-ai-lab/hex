@@ -249,7 +249,7 @@ fn a_table_read_from_disk_is_cleaned_like_one_built_here() {
         {"id": "U024BE7LH", "name": "Ana", "from": "call_app"},
         {"id": "s04", "name": "Ben", "from": "call_app"},
         {"id": "s0", "name": "Cy", "from": "call_app"},
-        {"id": "s5", "name": "Di", "from": "voiceprint"},
+        {"id": "s5", "name": "Di", "from": "unknown_origin"},
         "s6",
         {"id": "s7", "name": "Marcus Webb", "from": "user"},
     ]))
@@ -534,5 +534,31 @@ fn agents_and_the_cli_read_the_name_in_transcripts_search_and_the_list() {
         listed.contains("participants: You, Them, Priya Nair, Marcus Webb (Zoom)"),
         "{listed}"
     );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+// MARK: Telling speakers apart
+
+#[test]
+fn without_its_models_the_pass_keeps_the_transcript_and_says_why() {
+    let root = std::env::temp_dir().join(format!("hex-speaker-models-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    crate::transcription::models::set_test_models_dir(Some(root.join("models")));
+    crate::labs::apply(&crate::app_settings::LabsSettings {
+        meeting_diarization: true,
+        ..Default::default()
+    });
+    let (mut manifest, entries) = named_call();
+    manifest.system.samples = 16_000;
+    fs::write(root.join(&manifest.system.file), b"").unwrap();
+
+    let told = finalize::finalize_diarization(&root, &mut manifest, entries.clone(), &[]).unwrap();
+    assert_eq!(told, entries);
+    assert_eq!(manifest.speaker_note, Some(SpeakerNote::ModelMissing));
+    // A meeting finished before the overlap note merged into this one reads
+    // the same.
+    let old: SpeakerNote = serde_json::from_str("\"overlap_model_missing\"").unwrap();
+    assert_eq!(old, SpeakerNote::ModelMissing);
     fs::remove_dir_all(&root).unwrap();
 }

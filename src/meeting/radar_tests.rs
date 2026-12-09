@@ -12,6 +12,7 @@ fn entry(source: MeetingSource, start_ms: u64, end_ms: u64, text: &str) -> Trans
         end_ms,
         text: text.to_owned(),
         speaker: None,
+        quality: None,
     }
 }
 

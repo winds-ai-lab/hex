@@ -40,6 +40,7 @@ pub(crate) mod speech_detector;
 pub(crate) mod stream;
 pub(crate) mod stream_tuning;
 pub(crate) mod subtitle_credits;
+pub(crate) mod target_speaker;
 pub(crate) mod transcript;
 
 #[cfg(target_os = "macos")]

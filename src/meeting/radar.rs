@@ -688,6 +688,7 @@ mod scale_tests {
                 end_ms: i * 2_400 + 1_900,
                 text: "Routine status discussion without watched keywords.".into(),
                 speaker: None,
+                quality: None,
             })
             .collect();
 
@@ -700,6 +701,7 @@ mod scale_tests {
             end_ms: 6_000 * 2_400 + 2_000,
             text: "Can someone check the Phoenix deployment status?".into(),
             speaker: None,
+            quality: None,
         });
         let started = Instant::now();
         let (hit, _) = detector.step(

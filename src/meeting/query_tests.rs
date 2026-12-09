@@ -922,6 +922,7 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
         imported: true,
         speakers: Default::default(),
         warnings: Vec::new(),
+        speaker_note: None,
     };
     let entries = vec![
         TranscriptEntry {
@@ -930,6 +931,7 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
             end_ms: 2_000,
             text: "  Hello   ".into(),
             speaker: None,
+            quality: None,
         },
         TranscriptEntry {
             source: MeetingSource::System,
@@ -937,6 +939,7 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
             end_ms: 4_000,
             text: ", welcome to the podcast.".into(),
             speaker: None,
+            quality: None,
         },
         TranscriptEntry {
             source: MeetingSource::Microphone,
@@ -944,6 +947,7 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
             end_ms: 12_000,
             text: "Thanks for having me on the roadmap episode.".into(),
             speaker: None,
+            quality: None,
         },
     ];
     fs::write(

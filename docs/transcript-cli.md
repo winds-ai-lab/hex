@@ -18,6 +18,8 @@ hex meetings show 1790003000000-1005 --chapter 2
 hex meetings show latest --srt > call.srt
 hex meetings search 'release schedule'
 hex meetings search --meeting latest 'release schedule'
+hex meetings speakers list --meeting latest   # Labs › Tell meeting speakers apart
+hex meetings speakers rename latest s1 'Ana Ruiz'
 ```
 
 ## History filters apply before the limit
@@ -125,6 +127,21 @@ in place of `Them` (macOS and Windows, `meetings.speaker_names`, Slack huddles).
 are skipped, and blank lines and `-->` are removed from the text so a cue
 can't break.
 
+A line with `quality` comes from people talking over each other (Labs › Tell
+meeting speakers apart): text outputs start it with `[overlap]`.
+
+`meetings speakers list --meeting ID` lists a meeting's remote speakers and who
+they may be; `speakers rename ID SPEAKER NAME` names one, by id (`s1`) or by
+what they are called now, in the transcript and in the exported Markdown if you
+haven't edited it. While Labs › Remember meeting speakers is on, that also saves
+their voice for later meetings, unless you pass `--no-voice`; it needs about 20
+seconds of them speaking alone, and refuses a voice unlike the one already saved
+under that name without `--force`. `speakers list` alone lists the saved voices,
+`speakers forget NAME` deletes one, and `speakers wipe --yes` deletes them all.
+Saved voices
+outlive the meetings they came from. These commands change files on this
+computer and don't need a running Hex.
+
 `meetings search QUERY` uses the MCP query's stemmed, fuzzy BM25 ranking over
 transcripts and stored notes. Quoted phrases constrain the search. `--meeting ID`
 (exact ID, unique prefix, or `latest`) limits the search to one meeting.
@@ -173,7 +190,8 @@ is omitted unless Labs › Keep recordings still holds the entry's audio file,
 is omitted without `--from` or `--to`, `chapters`, which is omitted when a
 meeting has none, `chapter`, which is omitted without `--chapter`, and a
 meeting's `speakers` and an entry's `speaker`, which are omitted unless the
-meeting has named speakers (macOS and Windows, `meetings.speaker_names`). `yearly`
+meeting has named speakers (`meetings.speaker_names` on macOS and Windows, or
+Labs › Tell meeting speakers apart). `yearly`
 is always present in `hex history stats` output, which refuses while Labs ›
 Dictation stats is off.
 JSON goes to stdout; errors go to stderr with a nonzero exit status. Empty
@@ -235,10 +253,14 @@ type Meeting = {
   in_progress: boolean
   transcript_source: "final" | "rolling" | "missing" // older builds also reported "draft"
   warnings: string[]
-  speakers?: { // only when the meeting has named speakers (macOS and Windows, meetings.speaker_names)
+  speakers?: { // only when the meeting has named speakers
     id: string // per meeting, short and opaque ("s1"); never a call app's user id
     name: string // as the call showed it: untrusted text, cleaned to one plain line
-    from: "call_app" | "calendar" | "user"
+    // diarizer: "Speaker 1"; unidentified: a voice heard too briefly to count as one;
+    // voiceprint: recognized from a saved voice
+    from: "call_app" | "calendar" | "user" | "diarizer" | "voiceprint" | "unidentified"
+    suggestions?: { name: string; confidence: number }[] // saved voices they may be, best first
+    voice_note?: "too_little_speech" | "sounds_different" | "no_recording" // why their voice wasn't saved
   }[]
 }
 type MeetingList = {
@@ -260,6 +282,7 @@ type MeetingShow = {
     end_ms: number
     text: string
     speaker?: string // a speakers[].id on a remote entry; omitted when Hex is not sure who spoke
+    quality?: "overlap" // people talked over each other
   }[]
 }
 type Chapter = {

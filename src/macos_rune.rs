@@ -1285,6 +1285,7 @@ impl Pump {
             }
             ControllerEvent::Stopping => self.meeting_state.stopping_requested(),
             ControllerEvent::Transcribing => self.meeting_state.transcribing(),
+            ControllerEvent::Backgrounded => self.meeting_state = MeetingMenuState::Idle,
             ControllerEvent::Finished(manifest) => {
                 tracing::info!(id = %manifest.id, "meeting transcript ready");
                 self.meeting_state = MeetingMenuState::Idle;

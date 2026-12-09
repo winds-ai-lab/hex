@@ -302,14 +302,15 @@ fn derive_with_voice(
         Some(h) => CalibrationMode::Live(h),
         None => CalibrationMode::Stateless,
     };
-    derive_prepared(
+    let (named, _, summary) = derive_prepared(
         directory_and_model,
         entries,
         entry_words,
         &mut prepared,
         voice_cache,
         mode,
-    )
+    );
+    (named, summary)
 }
 
 fn derive_prepared(
@@ -319,7 +320,7 @@ fn derive_prepared(
     prepared: &mut PreparedEvidence,
     voice_cache: &mut SessionVoiceCache,
     mode: CalibrationMode<'_>,
-) -> (Named, Summary) {
+) -> (Named, Vec<Vec<WordTiming>>, Summary) {
     let live_pass = matches!(mode, CalibrationMode::Live(_));
     let mic_stretches = speech(
         entries
@@ -354,8 +355,13 @@ fn derive_prepared(
         );
     }
     let named = name_lines_prepared(&resolved_entries, &attributions, prepared);
+    let aligned_words = if resolved_words.len() == named.entries.len() {
+        resolved_words
+    } else {
+        vec![Vec::new(); named.entries.len()]
+    };
     let summary = Summary::of(calibration, &attributions, &named);
-    (named, summary)
+    (named, aligned_words, summary)
 }
 
 #[cfg(test)]
@@ -395,7 +401,7 @@ fn named(
     lab_on: bool,
 ) -> (Named, Option<Summary>) {
     let mut cache = SessionVoiceCache::default();
-    named_timed(
+    let (named, _, summary) = named_timed(
         directory,
         entries,
         &[],
@@ -404,7 +410,8 @@ fn named(
         CalibrationMode::Stateless,
         lab_on,
         None,
-    )
+    );
+    (named, summary)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -417,7 +424,7 @@ fn named_timed(
     mut mode: CalibrationMode<'_>,
     lab_on: bool,
     model_override: Option<&Path>,
-) -> (Named, Option<Summary>) {
+) -> (Named, Vec<Vec<WordTiming>>, Option<Summary>) {
     let evidence = if lab_on {
         evidence::read(directory).unwrap_or_else(|error| {
             tracing::warn!(%error, "could not read what the speaker reader saw");
@@ -431,7 +438,12 @@ fn named_timed(
             hysteresis.reset();
         }
         let speakers = Speakers::default();
-        return (Named { speakers, entries }, None);
+        let passthrough_words = if entry_words.len() == entries.len() {
+            entry_words.to_vec()
+        } else {
+            vec![Vec::new(); entries.len()]
+        };
+        return (Named { speakers, entries }, passthrough_words, None);
     }
     let mut prepared = PreparedEvidence::from_slice(&evidence);
     let auto_model = (model_override.is_none() && prepared.roster.only_remote().is_none())
@@ -441,7 +453,7 @@ fn named_timed(
         .filter(|_| prepared.roster.only_remote().is_none())
         .or(auto_model.as_deref());
     let dir_and_model = resolved_model.map(|mp| (directory, mp));
-    let (named, summary) = derive_prepared(
+    let (named, aligned_words, summary) = derive_prepared(
         dir_and_model,
         &entries,
         entry_words,
@@ -449,17 +461,18 @@ fn named_timed(
         voice_cache,
         mode,
     );
-    (named.keeping_ids(known), Some(summary))
+    (named.keeping_ids(known), aligned_words, Some(summary))
 }
 
 /// Names a meeting's final transcript and sets the manifest's speaker
-/// table to match it. The caller publishes both.
+/// table to match it, returning the updated entries alongside 1-to-1 aligned
+/// word timings so downstream acoustic diarization stays in lockstep.
 pub(in crate::meeting) fn name_transcript_timed(
     directory: &Path,
     manifest: &mut MeetingManifest,
     entries: Vec<TranscriptEntry>,
     entry_words: &[Vec<WordTiming>],
-) -> Vec<TranscriptEntry> {
+) -> (Vec<TranscriptEntry>, Vec<Vec<WordTiming>>) {
     name_transcript_timed_inner(
         directory,
         manifest,
@@ -477,7 +490,7 @@ fn name_transcript_when(
     entries: Vec<TranscriptEntry>,
     lab_on: bool,
 ) -> Vec<TranscriptEntry> {
-    name_transcript_timed_inner(directory, manifest, entries, &[], lab_on, None)
+    name_transcript_timed_inner(directory, manifest, entries, &[], lab_on, None).0
 }
 
 #[cfg(test)]
@@ -496,6 +509,7 @@ fn name_transcript_timed_with_model(
         true,
         model_override,
     )
+    .0
 }
 
 fn name_transcript_timed_inner(
@@ -505,7 +519,7 @@ fn name_transcript_timed_inner(
     entry_words: &[Vec<WordTiming>],
     lab_on: bool,
     model_override: Option<&Path>,
-) -> Vec<TranscriptEntry> {
+) -> (Vec<TranscriptEntry>, Vec<Vec<WordTiming>>) {
     let carryover = take_live_carryover(directory);
     // The table the recording saved: the ids its lines already carry.
     let mut known = manifest.speakers.clone();
@@ -517,7 +531,7 @@ fn name_transcript_timed_inner(
         Some(_) => CalibrationMode::FinalizeCarryover,
         None => CalibrationMode::Stateless,
     };
-    let (named, summary) = named_timed(
+    let (named, aligned_words, summary) = named_timed(
         directory,
         entries,
         entry_words,
@@ -531,7 +545,7 @@ fn name_transcript_timed_inner(
         summary.log(&manifest.id, "final");
     }
     manifest.speakers = named.speakers;
-    named.entries
+    (named.entries, aligned_words)
 }
 
 /// The speaker table of a recording under way, on its way from the
@@ -695,7 +709,7 @@ impl LiveNames {
                     .filter(|_| self.prepared.roster.only_remote().is_none())
                     .or(auto_model.as_deref());
                 let dir_and_model = resolved_model.map(|mp| (directory, mp));
-                let (named, summary) = derive_prepared(
+                let (named, _, summary) = derive_prepared(
                     dir_and_model,
                     &entries,
                     entry_words,
@@ -740,3 +754,5 @@ impl LiveNames {
 mod scale_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod word_tests;

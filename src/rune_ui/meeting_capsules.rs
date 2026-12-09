@@ -181,6 +181,7 @@ impl PillModel {
             }
             ControllerEvent::Starting(_)
             | ControllerEvent::Transcribing
+            | ControllerEvent::Backgrounded
             | ControllerEvent::Finished(_)
             | ControllerEvent::Discarded(_)
             | ControllerEvent::Failed { .. } => {
@@ -958,9 +959,9 @@ impl MeetingCapsules {
             ControllerEvent::Finished(manifest) => {
                 self.finish_meeting(manifest);
             }
-            // Nothing to show: the meeting it would have offered was trashed
-            // as it finished. `advance_handoff` already dismissed the pill.
-            ControllerEvent::Discarded(_) => {}
+            // Nothing to show: the meeting was trashed as it finished, or makes
+            // way for the next one. `advance_handoff` already dismissed the pill.
+            ControllerEvent::Discarded(_) | ControllerEvent::Backgrounded => {}
             ControllerEvent::NotesFinished(manifest) => {
                 let manifest = manifest.clone();
                 let panel = self.handle_for(&manifest.id);
@@ -1894,6 +1895,7 @@ mod tests {
             end_ms: start_ms + 2_000,
             text: text.into(),
             speaker: None,
+            quality: None,
         };
         Arc::from([
             entry(

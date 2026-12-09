@@ -29,12 +29,14 @@ use call_end::{CallEndStop, CallWatch, icon_application, stops_when_call_ends};
 use call_switch::{
     disarm_call_stop_unless_watching, watching_call_switch, withdraw_call_switch_stop,
 };
+use finishing::Finishing;
 use import::{ImportWorker, poll_import, start_import};
 
 mod browser_probe;
 mod calendar_sync;
 mod call_end;
 mod call_switch;
+mod finishing;
 mod import;
 mod publication;
 
@@ -151,6 +153,9 @@ pub(crate) enum ControllerEvent {
     /// (Labs › Stop when the call ends): its notice goes, and the recording
     /// capsule returns.
     CallEndedWithdrawn,
+    /// The meeting being transcribed finishes in the background, because the
+    /// next one needs the recorder: the recorder is idle again.
+    Backgrounded,
     Finished(Box<meeting::MeetingManifest>),
     /// The final pass succeeded with no speech: its recording and Markdown
     /// went to the Trash, so nothing opens a finished meeting.
@@ -199,6 +204,9 @@ struct ActiveRecording {
     discard: Arc<AtomicBool>,
     updates: Receiver<meeting::RecordingUpdate>,
     reported_started: bool,
+    /// Both sources have stopped and only the final pass is left, so another
+    /// recording can start.
+    captured: bool,
     /// A browser's playback stopped counting while the Mac was locked, and
     /// that was logged once for this recording (#2685); cleared on unlock.
     playback_locked_noted: bool,
@@ -228,7 +236,7 @@ pub enum MeetingMenuState {
     Idle,
     Starting {
         /// Stop was requested while the recorder was still starting: it
-        /// finishes that meeting before it takes another.
+        /// closes that meeting's sources before it takes another.
         stopping: bool,
     },
     Recording {
@@ -245,12 +253,11 @@ pub enum MeetingMenuState {
         /// voice processing leaves it (#1518).
         warning: Option<TrackWarning>,
         /// Stop was requested and the capture worker is still closing its
-        /// sources. The recorder holds this recording until it finishes
-        /// transcribing, so nothing new can start yet.
+        /// sources, so nothing new can start yet.
         stopping: bool,
     },
-    /// The final pass runs; `id` names the recording it came from, when the
-    /// recorder reported one.
+    /// The final pass runs, and another recording can start; `id` names the
+    /// recording it came from, when the recorder reported one.
     Transcribing {
         id: Option<String>,
     },
@@ -323,6 +330,7 @@ pub(crate) fn controller_loop(
     let mut detector = MeetingDetector::default();
     let mut seen_calls = crate::meeting::seen_calls::SeenCalls::default();
     let mut recording: Option<ActiveRecording> = None;
+    let mut finishing = Finishing::default();
     let mut importing: Option<ImportWorker> = None;
     let mut reminders = Reminders::default();
     let mut observed_microphone_apps = Vec::new();
@@ -363,6 +371,7 @@ pub(crate) fn controller_loop(
                 }
             });
         for command in commands.try_iter().take(8).chain(requested_commands) {
+            finishing.make_room_for(&command, &mut recording, &detector, enabled, &events);
             handle_command(
                 &mut recording,
                 &mut importing,
@@ -375,17 +384,29 @@ pub(crate) fn controller_loop(
         }
 
         poll_recording(&mut recording, &mut detector, &mut browser, &events)?;
-        reminders.poll(enabled, recording.is_some(), &events);
-        pending_finals.poll(enabled, recording.is_some(), &events);
+        finishing.poll(&events);
+        let capturing = finishing::capturing(recording.as_ref());
+        if let Some(reminder) = reminders.poll(enabled, capturing, &events) {
+            finishing.make_room(&mut recording, &events);
+            let _ = events.send(reminder);
+        }
+        pending_finals.poll(
+            enabled,
+            recording.is_some() || !finishing.is_empty(),
+            &events,
+        );
         expiry.poll();
+        if enabled {
+            crate::meeting::speakers::download_missing();
+        }
 
         // Meetings off: detection never runs, so a remembered switch must not
         // outlive the setting and start a call when it comes back.
-        if recording.is_none() && !enabled {
+        if !capturing && !enabled {
             detector.forget_switched_call();
         }
 
-        if recording.is_none() && enabled {
+        if !capturing && enabled {
             let choices = crate::app_settings::meeting_provider_choices();
             match detect_meeting(
                 &mut detector,
@@ -406,6 +427,7 @@ pub(crate) fn controller_loop(
                     // call whose page named this one is not kept for it.
                     detector.take_switched_from();
                     if let Some(id) = detector.open_offer() {
+                        finishing.make_room(&mut recording, &events);
                         let _ = events.send(ControllerEvent::Offer(id, candidate));
                     }
                 }
@@ -416,6 +438,7 @@ pub(crate) fn controller_loop(
                     // this recording keeps that code, so the page naming it
                     // never ends this one (#1896).
                     start.switched_from = detector.take_switched_from();
+                    finishing.make_room(&mut recording, &events);
                     start_recording(&mut recording, &mut reminders, start, true, None, &events);
                 }
                 Ok(None) => {}
@@ -429,11 +452,12 @@ pub(crate) fn controller_loop(
             // its browser's page for another call keeps reading it.
             browser.reset();
         }
-        if !enabled || recording.is_some() {
+        if !enabled || finishing::capturing(recording.as_ref()) {
             detector.withdraw_offer();
         }
         flush_withdrawn_offers(&mut detector, &events);
-        let wait = if enabled || recording.is_some() || importing.is_some() {
+        let wait = if enabled || recording.is_some() || !finishing.is_empty() || importing.is_some()
+        {
             Duration::from_millis(500)
         } else {
             expiry.next_due()
@@ -447,22 +471,9 @@ pub(crate) fn controller_loop(
     crate::desktop::process_exit::begin_quitting();
     if let Some(active) = recording {
         active.stop.store(true, Ordering::Relaxed);
-        // Disconnect before joining: the recorder may be blocked sending
-        // its final update into this bounded channel.
-        drop(active.updates);
-        match active.worker.join() {
-            Ok(Ok(manifest)) if active.discard.load(Ordering::Relaxed) => {
-                if let Err(error) = meeting::trash(&manifest.id) {
-                    tracing::warn!(%error, "could not trash discarded recording during shutdown");
-                }
-            }
-            Ok(Ok(manifest)) => {
-                meeting::keep_or_discard(&manifest);
-            }
-            Ok(Err(error)) => tracing::warn!(%error, "meeting recorder failed during shutdown"),
-            Err(_) => tracing::error!("meeting recorder panicked during shutdown"),
-        }
+        finishing::finish(active, None);
     }
+    finishing.join();
     if let Some(importing) = importing {
         // A failed import during shutdown is reported, not propagated: it
         // must not skip joining the pending finals below.
@@ -821,7 +832,13 @@ impl Reminders {
             || (self.change_count != Some(changes) && elapsed >= CALENDAR_CHANGE_COOLDOWN_MS)
     }
 
-    fn poll(&mut self, enabled: bool, recording: bool, events: &SyncSender<ControllerEvent>) {
+    /// The reminder to show now, if one is due.
+    fn poll(
+        &mut self,
+        enabled: bool,
+        recording: bool,
+        events: &SyncSender<ControllerEvent>,
+    ) -> Option<ControllerEvent> {
         let settings = crate::app_settings::calendar_settings();
         // Labs › Upcoming meetings in menu bar lists the same read with
         // reminders off, but only while a calendar is connected; while it is
@@ -846,7 +863,7 @@ impl Reminders {
             if let Some(occurrence) = self.scheduler.clear() {
                 let _ = events.send(ControllerEvent::ReminderWithdrawn { occurrence });
             }
-            return;
+            return None;
         }
         if !reminders {
             if let Some(occurrence) = self.scheduler.clear() {
@@ -892,7 +909,7 @@ impl Reminders {
             self.menu_read = true;
         }
         if !reminders {
-            return;
+            return None;
         }
         let lead_ms = settings.lead().as_millis() as i64;
         match self.step(recording, now_ms, lead_ms) {
@@ -907,12 +924,13 @@ impl Reminders {
                     automatic,
                     "calendar meeting reminder shown"
                 );
-                let _ = events.send(ControllerEvent::Reminder { meeting, automatic });
+                Some(ControllerEvent::Reminder { meeting, automatic })
             }
             Some(ReminderUpdate::Withdraw(occurrence)) => {
                 let _ = events.send(ControllerEvent::ReminderWithdrawn { occurrence });
+                None
             }
-            None => {}
+            None => None,
         }
     }
 
@@ -1045,6 +1063,7 @@ fn start_recording(
         discard,
         updates,
         reported_started: false,
+        captured: false,
         playback_locked_noted: false,
         worker,
     });
@@ -1085,6 +1104,7 @@ fn poll_recording(
                 }
                 meeting::RecordingUpdate::Transcribing => {
                     active.end(detector, events);
+                    active.captured = true;
                     let _ = events.send(ControllerEvent::Transcribing);
                 }
             }
@@ -1119,9 +1139,10 @@ fn poll_recording(
         }
     }
 
-    // Stopped and transcribing: detection waits, but whether the call app
-    // left the microphone meanwhile still decides when its snooze ends.
+    // Closing its sources: detection waits, but whether the call app left the
+    // microphone meanwhile still decides when its snooze ends.
     if let Some(active) = recording.as_ref()
+        && !active.captured
         && active.stop.load(Ordering::Relaxed)
         && let Some(application) = active.application.as_deref()
     {
@@ -1132,7 +1153,7 @@ fn poll_recording(
                     .any(|candidate| candidate.canonical_bundle_id() == Some(application)),
             ),
             Err(error) => {
-                tracing::debug!(%error, "could not inspect microphone activity while transcribing");
+                tracing::debug!(%error, "could not inspect microphone activity while stopping");
             }
         }
     }
@@ -1545,6 +1566,7 @@ mod tests {
             discard: Arc::new(AtomicBool::new(false)),
             updates,
             reported_started: true,
+            captured: false,
             playback_locked_noted: false,
             worker: thread::spawn(|| Err(eyre!("not recording"))),
         });
@@ -1588,6 +1610,7 @@ mod tests {
             discard: Arc::new(AtomicBool::new(false)),
             updates,
             reported_started: true,
+            captured: false,
             playback_locked_noted: false,
             worker: thread::spawn(|| Err(eyre!("not recording"))),
         }
@@ -1620,6 +1643,50 @@ mod tests {
         assert!(read.try_recv().is_err());
         finish.send(()).unwrap();
         assert!(active.unwrap().worker.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn a_start_request_frees_the_recorder_only_once_capture_ended() {
+        let (events, read) = mpsc::sync_channel(4);
+        let detector = MeetingDetector::default();
+        let record = || ControllerCommand::Record(MeetingCandidate::manual_titled(None), None);
+        let mut finishing = Finishing::default();
+        let (finish, wait) = mpsc::channel::<()>();
+        let mut active = active_recording(None, false, None);
+        active.worker = thread::spawn(move || {
+            let _ = wait.recv();
+            Err(eyre!("fixture"))
+        });
+        let mut recording = Some(active);
+
+        // Recording, then closing its sources: the recorder is taken.
+        finishing.make_room_for(&record(), &mut recording, &detector, true, &events);
+        assert!(recording.is_some() && finishing.is_empty());
+        // Transcribing: a start moves it aside, and only a start does.
+        recording.as_mut().unwrap().captured = true;
+        finishing.make_room_for(
+            &ControllerCommand::Stop,
+            &mut recording,
+            &detector,
+            true,
+            &events,
+        );
+        // Meetings off starts nothing.
+        finishing.make_room_for(&record(), &mut recording, &detector, false, &events);
+        assert!(recording.is_some() && read.try_recv().is_err());
+        finishing.make_room_for(&record(), &mut recording, &detector, true, &events);
+        assert!(recording.is_none() && !finishing.is_empty());
+        assert!(matches!(read.try_recv(), Ok(ControllerEvent::Backgrounded)));
+
+        // Its end is nobody's event: the next meeting owns the state by then.
+        finishing.poll(&events);
+        assert!(!finishing.is_empty());
+        finish.send(()).unwrap();
+        while !finishing.is_empty() {
+            finishing.poll(&events);
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(read.try_recv().is_err());
     }
 
     #[test]
@@ -2119,6 +2186,7 @@ mod tests {
             discard: Arc::new(AtomicBool::new(false)),
             updates,
             reported_started: true,
+            captured: false,
             playback_locked_noted: false,
             worker: thread::spawn(|| Err(eyre!("not recording"))),
         });

@@ -16,14 +16,14 @@
 //! business. Everything else holds a [`SpeakerId`] or a [`SpeakerName`]
 //! and asks [`Labels`].
 //!
-//! A speaker comes from one place: what a call app showed while the
-//! meeting recorded (Labs › Speaker names; macOS and Windows, Slack
-//! huddles). A reader beside the recording saves what it sees
-//! ([`SpeakerReader`]), and the names are worked out from that, while the
-//! meeting records ([`LiveNames`]) and again when it is over
-//! ([`name_transcript`]). With
-//! the lab off, or in any other call, every table is empty and every line
-//! is called what it was always called.
+//! A speaker comes from one of two places. What a call app showed while the
+//! meeting recorded (Labs › Speaker names; macOS and Windows, Slack huddles):
+//! a reader beside the recording saves what it sees ([`SpeakerReader`]), and
+//! the names are worked out from that, while the meeting records
+//! ([`LiveNames`]) and again when it is over ([`name_transcript_timed`]). And
+//! the voices themselves, told apart once the meeting is over (Labs › Tell
+//! meeting speakers apart; [`finalize_diarization`]). With both labs off,
+//! every table is empty and every line is called what it was always called.
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -42,6 +42,9 @@ use super::{MeetingManifest, MeetingSource, TranscriptEntry};
 mod adapter;
 mod calibrate;
 mod campplus;
+pub mod cli;
+mod consolidate;
+mod diarize;
 mod evidence;
 mod fbank;
 mod floor;
@@ -49,17 +52,27 @@ mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod meet;
 mod model;
+pub use model::{ModelsState, download_missing, models_state};
 mod names;
 mod naming;
 pub(super) use naming::CarryoverScope;
+mod finalize;
+pub use finalize::SpeakerNote;
+pub(super) use finalize::finalize_diarization;
+mod overlap;
+mod own_voice;
 mod prepared;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod reader;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod registry;
+mod rename;
+pub use rename::VoiceNote;
+pub(super) use rename::{rename_from_app, save_voice_from_app};
 mod resolve;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod slack;
+mod voiceprint_store;
 mod voiceprints;
 mod watch;
 
@@ -201,16 +214,40 @@ pub enum NameSource {
     Calendar,
     /// Typed or chosen by the user.
     User,
+    /// Acoustic speaker diarization slot (`Speaker 1`, `Speaker 2`, ...).
+    Diarizer,
+    /// Automatically matched against the user's opt-in local voiceprint store.
+    Voiceprint,
+    /// Transient voice without enough solo speech or identity evidence to be
+    /// promoted to a meeting participant (`Unidentified voice 1`, ...); words
+    /// are kept intact and the user can promote it with a rename.
+    Unidentified,
 }
+
+/// A saved voice this speaker may be, for the user to confirm.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SuggestedSpeaker {
+    pub name: SpeakerName,
+    pub confidence: f32,
+}
+
+/// The confidence is a finite similarity.
+impl Eq for SuggestedSpeaker {}
 
 /// One remote speaker a meeting could name.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Speaker {
     #[serde(skip_serializing_if = "Option::is_none")]
-    key: Option<evidence::ParticipantKey>,
-    id: SpeakerId,
-    name: SpeakerName,
-    from: NameSource,
+    pub(super) key: Option<evidence::ParticipantKey>,
+    pub id: SpeakerId,
+    pub name: SpeakerName,
+    pub from: NameSource,
+    /// Saved voices they may be, best first, until the user names them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<SuggestedSpeaker>,
+    /// Why their voice was not saved when the user named them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_note: Option<VoiceNote>,
 }
 
 /// A meeting's speaker table. No two speakers share an id.
@@ -223,9 +260,33 @@ impl Speakers {
         self.0.is_empty()
     }
 
+    pub fn rows(&self) -> &[Speaker] {
+        &self.0
+    }
+
+    pub fn has_name(&self, candidate: &str) -> bool {
+        self.0
+            .iter()
+            .any(|s| voiceprint_store::same_name(s.name.as_str(), candidate))
+    }
+
+    pub fn source(&self, id: &SpeakerId) -> Option<NameSource> {
+        self.0.iter().find(|s| s.id == *id).map(|s| s.from)
+    }
+
     /// Names a new speaker and returns the id their lines carry: the
     /// lowest number nobody in this meeting holds.
     pub fn add(&mut self, name: SpeakerName, from: NameSource) -> SpeakerId {
+        self.add_suggested(name, from, Vec::new())
+    }
+
+    /// [`Self::add`] with the saved voices they may be.
+    pub fn add_suggested(
+        &mut self,
+        name: SpeakerName,
+        from: NameSource,
+        suggestions: Vec<SuggestedSpeaker>,
+    ) -> SpeakerId {
         let id = (1..)
             .filter_map(SpeakerId::numbered)
             .find(|id| self.name(id).is_none())
@@ -235,8 +296,65 @@ impl Speakers {
             id: id.clone(),
             name,
             from,
+            suggestions,
+            voice_note: None,
         });
         id
+    }
+
+    /// Stops suggesting `name` for anyone. True when somebody was.
+    pub fn forget_suggestion(&mut self, name: &str) -> bool {
+        let mut forgotten = false;
+        for speaker in &mut self.0 {
+            let before = speaker.suggestions.len();
+            speaker
+                .suggestions
+                .retain(|s| !voiceprint_store::same_name(s.name.as_str(), name));
+            forgotten |= speaker.suggestions.len() < before;
+        }
+        forgotten
+    }
+
+    /// Drops every suggestion. True when there were any.
+    pub fn forget_suggestions(&mut self) -> bool {
+        self.0.iter_mut().fold(false, |any, speaker| {
+            let had = !speaker.suggestions.is_empty();
+            speaker.suggestions.clear();
+            any | had
+        })
+    }
+
+    /// Sets why `id`'s voice was not saved. True when that changed.
+    pub(super) fn set_voice_note(&mut self, id: &SpeakerId, note: Option<VoiceNote>) -> bool {
+        self.0
+            .iter_mut()
+            .find(|s| s.id == *id)
+            .is_some_and(|row| std::mem::replace(&mut row.voice_note, note) != note)
+    }
+
+    /// Find a speaker row by its `SpeakerId` (`"s1"`) or current display name
+    /// (case-insensitive, e.g. `"Speaker 1"`).
+    pub fn find_id(&self, query: &str) -> Option<SpeakerId> {
+        if let Some(id) = SpeakerId::parse(query)
+            && self.name(&id).is_some()
+        {
+            return Some(id);
+        }
+        self.0
+            .iter()
+            .find(|s| voiceprint_store::same_name(s.name.as_str(), query))
+            .map(|s| s.id.clone())
+    }
+
+    /// Calls `id` what the user named them, and returns the row as it was.
+    pub fn rename(&mut self, id: &SpeakerId, name: SpeakerName) -> Option<Speaker> {
+        let row = self.0.iter_mut().find(|s| s.id == *id)?;
+        let previous = row.clone();
+        row.name = name;
+        row.from = NameSource::User;
+        row.suggestions.clear();
+        row.voice_note = None;
+        Some(previous)
     }
 
     /// The name `id` goes by in this meeting, if the table knows it.
@@ -267,6 +385,10 @@ impl From<Vec<serde_json::Value>> for Speakers {
             id: String,
             name: SpeakerName,
             from: NameSource,
+            #[serde(default)]
+            suggestions: Vec<SuggestedSpeaker>,
+            #[serde(default)]
+            voice_note: Option<VoiceNote>,
         }
         let mut speakers = Self::default();
         for row in saved {
@@ -277,12 +399,13 @@ impl From<Vec<serde_json::Value>> for Speakers {
             else {
                 continue;
             };
-            let (name, from) = (row.name, row.from);
             speakers.0.push(Speaker {
                 id,
-                name,
-                from,
+                name: row.name,
+                from: row.from,
                 key: row.key,
+                suggestions: row.suggestions,
+                voice_note: row.voice_note,
             });
         }
         speakers

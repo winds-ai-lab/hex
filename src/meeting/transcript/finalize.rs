@@ -93,6 +93,7 @@ pub(in crate::meeting) fn transcribe_timed(
             ChunkModel::new(selection.clone()),
         ),
     };
+    model.set_terms(super::super::vocabulary::terms(manifest));
     let progress = progress::Run::begin(directory, manifest, &rolled);
     transcribe_tracks_with(directory, manifest, rolled, envelope, progress, |chunk| {
         model.transcribe_blocking_chunk(chunk)

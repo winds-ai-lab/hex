@@ -114,6 +114,8 @@ impl Feature {
             Self::AirpodsStereo => "Keep AirPods in stereo",
             Self::MeetingLifecycleEvents => "Meeting events for other apps",
             Self::HorizonTyping => "Type into Omnissa Horizon",
+            Self::MeetingDiarization => "Tell meeting speakers apart",
+            Self::PersistentVoiceprints => "Remember meeting speakers",
         }
     }
 
@@ -430,6 +432,12 @@ impl Feature {
             }
             Self::HorizonTyping => {
                 "Type dictations into Omnissa Horizon one key at a time instead of pasting, for sessions that block the clipboard"
+            }
+            Self::MeetingDiarization => {
+                "Separate remote speakers in meeting transcripts by voice using a local model"
+            }
+            Self::PersistentVoiceprints => {
+                "Save the voiceprints of people you name in your meetings on this computer, and recognize or suggest them in later meetings"
             }
         }
     }

@@ -8,16 +8,18 @@
 //! overlap awareness, VAD-bounded short-turn padding, and cocktail abstention
 //! gates so short grunts and simultaneous speech stay `Them`.
 //!
-//! Biometric privacy invariant: embeddings and centroids live exclusively in
-//! RAM for a single meeting and are `zeroize`d on drop; zero biometric bytes
-//! ever touch `speakers.ndjson`, `manifest.json`, logs, or disk.
+//! Biometric privacy invariant: these embeddings and centroids live only in
+//! RAM for a single meeting and are `zeroize`d on drop; none ever touch
+//! `speakers.ndjson`, `manifest.json`, logs, or disk. Only Labs › Remember
+//! meeting speakers saves voices, those of people the user names
+//! (`voiceprint_store`).
 
 mod bank;
 mod cache;
 mod gates;
 #[cfg(test)]
 mod tests;
-mod wav;
+pub(super) mod wav;
 mod wordless;
 
 use std::collections::HashMap;

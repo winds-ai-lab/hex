@@ -621,6 +621,7 @@ pub(super) struct ChunkModel {
     selection: TranscriptionSelection,
     owned: Option<Transcriber>,
     unavailable: bool,
+    terms: Vec<String>,
 }
 
 enum Chunked {
@@ -637,7 +638,14 @@ impl ChunkModel {
             selection,
             owned: None,
             unavailable: false,
+            terms: Vec::new(),
         }
+    }
+
+    /// Sets the meeting's known attendee/speaker names so every chunk biases
+    /// Parakeet toward them on both shared and owned-model paths.
+    pub(super) fn set_terms(&mut self, terms: Vec<String>) {
+        self.terms = terms;
     }
 
     /// Fails with the chunk's own transcription error. A chunk without
@@ -665,7 +673,8 @@ impl ChunkModel {
         }
         let engine = crate::transcription::engine::TranscriptionEngine::shared();
         if let Some(engine) = &engine
-            && let Some(result) = Self::transcribe_shared(engine, samples, speech_bounds)
+            && let Some(result) =
+                Self::transcribe_shared(engine, samples, speech_bounds, &self.terms)
         {
             self.owned = None;
             return result;
@@ -700,14 +709,15 @@ impl ChunkModel {
                 return Ok(Chunked::Unavailable(error));
             }
         };
-        model
-            .transcribe_segments(samples.to_vec())
-            .map(|transcript| {
-                Chunked::Done(SpokenTranscript {
-                    transcript,
-                    speech_bounds,
-                })
+        crate::dictation::vocabulary::for_meeting(&self.terms, || {
+            model.transcribe_segments(samples.to_vec())
+        })
+        .map(|transcript| {
+            Chunked::Done(SpokenTranscript {
+                transcript,
+                speech_bounds,
             })
+        })
     }
 
     /// `None` when the engine has no GGUF model loaded.
@@ -715,8 +725,10 @@ impl ChunkModel {
         engine: &crate::transcription::engine::TranscriptionEngine,
         samples: &[f32],
         speech_bounds: Option<(u64, u64)>,
+        terms: &[String],
     ) -> Option<Result<Chunked>> {
         let samples = samples.to_vec();
+        let terms = terms.to_vec();
         enum Shared {
             Busy,
             NoModel,
@@ -730,7 +742,9 @@ impl ChunkModel {
             match engine_model(model) {
                 Some(transcriber) => Shared::Ran(
                     crate::transcription::background_priority::at_background_priority(|| {
-                        transcriber.transcribe_segments(samples)
+                        crate::dictation::vocabulary::for_meeting(&terms, || {
+                            transcriber.transcribe_segments(samples)
+                        })
                     }),
                 ),
                 None => Shared::NoModel,
@@ -985,6 +999,7 @@ impl Rolling {
     pub(super) fn start(
         directory: PathBuf,
         selection: TranscriptionSelection,
+        terms: Vec<String>,
         names: LiveNames,
     ) -> Self {
         let (sender, receiver) = mpsc::sync_channel(ROLLING_QUEUE_CAPACITY);
@@ -998,6 +1013,7 @@ impl Rolling {
                 run_rolling(
                     &directory,
                     &selection,
+                    terms,
                     receiver,
                     &worker_incomplete,
                     names,
@@ -2209,6 +2225,7 @@ mod tests {
         let mut rolling = Rolling::start(
             directory.clone(),
             TranscriptionSelection::default(),
+            Vec::new(),
             LiveNames::default(),
         );
         let mut feed = rolling.feed().unwrap();

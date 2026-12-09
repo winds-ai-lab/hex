@@ -51,11 +51,14 @@ strip = true
 # - Parakeet vocabulary rescoring / RNN-T tree decoder, exact sounds-like
 #   spellings, default boost 1.5, and sublinear contextual short-term biasing
 # (The NeMo padding-frame fix #252/#255 is included in upstream 0.4.2+.)
+# Plus `transcribe_parakeet_set_speaker_activity` for diarization-conditioned
+# target-speaker models (Pandemonium), on Winds-AI/transcribe.cpp
+# hex/target-speaker over anomalyco 48a10063.
 # Drop this once a transcribe.cpp release carries them.
 [patch.crates-io]
-transcribe-cpp = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "48a100638f108a5c65ebce08658fb05a08cdf000" }
-transcribe-cpp-sys = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "48a100638f108a5c65ebce08658fb05a08cdf000" }
-transcribe-cpp-types = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "48a100638f108a5c65ebce08658fb05a08cdf000" }
+transcribe-cpp = { git = "https://github.com/Winds-AI/transcribe.cpp", rev = "847fe61398877c818ab735a021609b318e76c968" }
+transcribe-cpp-sys = { git = "https://github.com/Winds-AI/transcribe.cpp", rev = "847fe61398877c818ab735a021609b318e76c968" }
+transcribe-cpp-types = { git = "https://github.com/Winds-AI/transcribe.cpp", rev = "847fe61398877c818ab735a021609b318e76c968" }
 # The crates Rune patches in its own workspace (Rune's README, "Depending on
 # Rune"): a dependency's `[patch]` never reaches the workspace that depends on
 # it, and without these Hex builds against stock winit, sctk-adwaita,

@@ -45,6 +45,8 @@ impl Named {
             name,
             from,
             key,
+            suggestions,
+            voice_note,
         } in self.speakers.0
         {
             // Two people of one name each keep an id of their own.
@@ -77,6 +79,8 @@ impl Named {
                 id: kept,
                 name,
                 from,
+                suggestions,
+                voice_note,
             });
         }
         let kept = |id: SpeakerId| {

@@ -264,6 +264,7 @@ fn meeting_live_replay() {
         imported: false,
         speakers: Default::default(),
         warnings: Vec::new(),
+        speaker_note: None,
     };
     write_manifest(&directory, &manifest).unwrap();
 
@@ -505,6 +506,7 @@ impl Pipeline {
         let mut rolling = transcript::Rolling::start(
             directory.to_path_buf(),
             selection.clone(),
+            Vec::new(),
             speakers::LiveNames::default(),
         );
         let feed = rolling.feed();

@@ -321,6 +321,12 @@ impl Feature {
             Self::HorizonTyping => {
                 "In Omnissa Horizon's Mac client, type each dictation into the remote session one paced key at a time instead of pasting it, so it lands even where the deployment turns off clipboard redirection. Typing is slower than a paste, and a character your Mac's keyboard layout can't type may arrive differently in the session. Off, Horizon gets a clipboard paste as before (macOS)"
             }
+            Self::MeetingDiarization => {
+                "After a meeting finishes, tell the remote speakers apart by voice with a model on this computer, and label them Speaker 1, Speaker 2, and so on, or by name where the call app showed one. People talking over each other are separated where possible, and those lines are marked [overlap]. Names from the calendar event and the call app also help spell them right in the transcript. Up to eight remote voices; everyone at your own microphone is You. It runs in the background and yields to dictation. Off, none of these models run"
+            }
+            Self::PersistentVoiceprints => {
+                "When you name a speaker in a meeting, save their voiceprint in a file on this computer that only you can read, so that Hex names them in later meetings when it is sure, and suggests them when it isn't. Naming someone needs about 20 seconds of their speech to save it. Saved voices stay when you delete a meeting or turn this off: list and delete them with hex meetings speakers. Needs Tell meeting speakers apart. Off, no voiceprint is read or written"
+            }
         }
     }
 }

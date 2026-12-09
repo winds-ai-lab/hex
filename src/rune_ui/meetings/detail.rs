@@ -217,6 +217,10 @@ pub(super) fn detail(ui: &Ui, p: Paint, meeting: &Meeting, layer: &mut Vec<El>) 
     if !meeting.chapters.is_empty() {
         body = body.child(chapters(p, meeting, &copied));
     }
+    let has_speakers = !meeting.speakers.is_empty() || meeting.speaker_note.is_some();
+    if has_speakers && meeting.status == Status::Complete {
+        body = body.child(speakers::section(ui, p, meeting));
+    }
     let transcript_label = match meeting.status {
         Status::Starting | Status::Recording if !pane.stop_pending => tr("Live transcript"),
         Status::Starting | Status::Recording | Status::Transcribing => tr("Draft transcript"),

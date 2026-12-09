@@ -42,7 +42,7 @@ hex
 ├── transcribe <file> [--model <id>] [--language L]  print an audio or video file's transcript
 ├── meetings
 │   ├── record [--title T]         as the menu bar's Record Meeting; needs meetings.enabled
-│   │                              (busy while the last meeting stops or transcribes)
+│   │                              (busy while the last meeting stops)
 │   ├── stop                       Stop & Transcribe; unchanged once it is stopping
 │   ├── copy-last                  copy the last meeting transcript to the clipboard
 │   ├── delete <id>                move a finished meeting's Markdown and recording to the Trash
@@ -365,12 +365,12 @@ state, the recording capsule, and Stop & Transcribe all apply to it.
 recording with no speech (macOS answers a failure with its error; Linux and
 Windows answer a stop that ends without transcribing as done); after 8 s it
 answers anyway, and `meeting.state` may still read `stopping`. A stop leaves
-the recorder finishing that meeting before it takes another — including a
-stop asked while it is still starting — so until then `meeting.state` reads
+the recorder closing that meeting's audio before it takes another — including
+a stop asked while it is still starting — so until then `meeting.state` reads
 `stopping` and `record` is refused with `busy` (exit 1), never "Already
 recording" or "already starting". Once `meeting.state` is `transcribing`,
-`record` is refused the same way, naming the transcription; only `idle`
-starts a new recording.
+`record` starts a new recording, which `meeting.state` then reports; the last
+meeting finishes in the background.
 
 `meetings stop --id <id>` (`meeting-stop` with `"id"`) stops only that
 meeting, the id `meeting.id` in `hex status --json` and `hex meetings list
@@ -684,9 +684,8 @@ feature-off            the command needs an opt-in that is off (Meetings)
 disabled               a Labs toggle the command needs is off (the message names it)
 not-ready              Hex is waiting for setup (permissions or the dictation model)
 meeting-active         quit/restart while a meeting records, stops, or transcribes (pass --force)
-busy                   something is in progress (recording, a meeting stopping or
-                       transcribing, a full queue), or the listener couldn't confirm
-                       it's idle
+busy                   something is in progress (recording, a meeting stopping, a full
+                       queue), or the listener couldn't confirm it's idle
 resource-exhausted     a running Hex refused a `hex transcribe` piece as too large or too long
 discarded              `stop` dropped the clip: no audio yet, or silent; nothing transcribes
 no-speech              `dictation start --print` or `stop --print` heard no speech, or `hex transcribe`'s file had none; nothing printed (exit 4)

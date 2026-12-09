@@ -183,6 +183,48 @@ pub enum MeetingsCommand {
         #[command(flatten)]
         output: crate::control::cli::Output,
     },
+    /// Name a meeting's speakers, and manage the voices Hex saved for them.
+    Speakers {
+        #[command(subcommand)]
+        action: MeetingSpeakersAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MeetingSpeakersAction {
+    /// List one meeting's speakers, or every saved voice.
+    List {
+        /// Meeting id, unique prefix, or latest. Without it, the saved voices.
+        #[arg(long)]
+        meeting: Option<String>,
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
+    /// Name a speaker, and save their voice for later meetings while Labs ›
+    /// Remember meeting speakers is on.
+    Rename {
+        /// Meeting id, unique prefix, or latest.
+        id: String,
+        /// The speaker's id (s1), or what they are called now ("Speaker 1").
+        speaker: String,
+        name: String,
+        /// Name them in this meeting only, without saving their voice.
+        #[arg(long)]
+        no_voice: bool,
+        /// Save the voice although it sounds unlike the one already saved
+        /// under this name.
+        #[arg(long, conflicts_with = "no_voice")]
+        force: bool,
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
+    /// Delete one person's saved voice.
+    Forget { name: String },
+    /// Delete every saved voice.
+    Wipe {
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -801,11 +843,132 @@ fn meetings_to(
             )?;
             Ok(())
         }
+        MeetingsCommand::Speakers { action } => speakers_to(&library, root, action, &mut out),
         // `main` sends these to the running Hex.
         MeetingsCommand::Record { .. }
         | MeetingsCommand::Stop { .. }
         | MeetingsCommand::CopyLast { .. }
         | MeetingsCommand::Delete { .. } => Err(eyre!("this command needs the running Hex")),
+    }
+}
+
+fn speakers_to(
+    library: &Library,
+    root: &Path,
+    action: &MeetingSpeakersAction,
+    out: &mut impl Write,
+) -> Result<()> {
+    use crate::meeting::speakers::cli;
+    let meetings = root.join("meetings");
+    match action {
+        MeetingSpeakersAction::List {
+            meeting: Some(id),
+            output,
+        } => {
+            let meeting = resolve(library, id)?;
+            let manifest = &meeting.manifest;
+            if output.json {
+                return write_json(
+                    out,
+                    &serde_json::json!({
+                        "version": 1,
+                        "speakers": manifest.speakers,
+                        "note": manifest.speaker_note,
+                    }),
+                );
+            }
+            if let Some(note) = manifest.speaker_note {
+                writeln!(out, "{}", note.message())?;
+            }
+            if manifest.speakers.is_empty() {
+                writeln!(out, "This meeting has no named speakers.")?;
+            }
+            for speaker in manifest.speakers.rows() {
+                write!(out, "{}  {}", speaker.id, speaker.name.as_str())?;
+                let maybe: Vec<_> = speaker
+                    .suggestions
+                    .iter()
+                    .map(|s| s.name.as_str())
+                    .collect();
+                if !maybe.is_empty() {
+                    write!(out, "  (maybe {})", maybe.join(", "))?;
+                }
+                if let Some(note) = speaker.voice_note {
+                    write!(out, "  ({})", note.message())?;
+                }
+                writeln!(out)?;
+            }
+            Ok(())
+        }
+        MeetingSpeakersAction::List {
+            meeting: None,
+            output,
+        } => {
+            let voices = cli::saved_voices()?;
+            if output.json {
+                return write_json(out, &serde_json::json!({"version": 1, "voices": voices}));
+            }
+            if voices.is_empty() {
+                writeln!(out, "No saved voices.")?;
+            }
+            for voice in voices {
+                writeln!(
+                    out,
+                    "{}  ({} {}, {} s of speech)",
+                    voice.name,
+                    voice.meetings,
+                    if voice.meetings == 1 {
+                        "recording"
+                    } else {
+                        "recordings"
+                    },
+                    voice.total_speech_ms / 1_000
+                )?;
+            }
+            Ok(())
+        }
+        MeetingSpeakersAction::Rename {
+            id,
+            speaker,
+            name,
+            no_voice,
+            force,
+            output,
+        } => {
+            let directory = meetings.join(&resolve(library, id)?.id);
+            let renamed = cli::run_rename(&directory, speaker, name, !no_voice, *force)?;
+            if output.json {
+                return write_json(out, &renamed);
+            }
+            writeln!(out, "{} is now {}.", renamed.speaker, renamed.name)?;
+            if renamed.voice_saved {
+                writeln!(out, "Their voice is saved for later meetings.")?;
+            }
+            if let Some(note) = renamed.voice_note {
+                writeln!(out, "{}.", note.message())?;
+                if note == crate::meeting::VoiceNote::SoundsDifferent {
+                    writeln!(out, "Run it again with --force to save it anyway.")?;
+                }
+            }
+            Ok(())
+        }
+        MeetingSpeakersAction::Forget { name } => {
+            let forgotten = cli::forget(&meetings, name)?;
+            if forgotten {
+                writeln!(out, "Deleted {name}'s saved voice.")?;
+            } else {
+                writeln!(out, "No voice is saved under \"{name}\".")?;
+            }
+            Ok(())
+        }
+        MeetingSpeakersAction::Wipe { yes } => {
+            if !yes {
+                return Err(eyre!("Pass --yes to delete every saved voice."));
+            }
+            cli::wipe(&meetings)?;
+            writeln!(out, "Deleted every saved voice.")?;
+            Ok(())
+        }
     }
 }
 

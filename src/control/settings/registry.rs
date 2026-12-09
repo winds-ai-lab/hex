@@ -814,6 +814,16 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: with meetings.speaker_names on, while a meeting records a call in the installed Google Meet app, Hex reads who the app's window shows speaking, through UI Automation, and names remote speakers in the transcript; browser tabs are never read (Windows)",
     ),
     key(
+        "labs.meeting_diarization",
+        Kind::Bool,
+        "Labs: after a meeting finishes, tell its remote speakers apart by voice with a model on this computer",
+    ),
+    key(
+        "labs.persistent_voiceprints",
+        Kind::Bool,
+        "Labs: save the voiceprints of people you name in your meetings on this computer, to recognize or suggest them in later meetings",
+    ),
+    key(
         "labs.hide_meeting_menu_bar_timer",
         Kind::Bool,
         "Labs: while a meeting records, hide the elapsed-time timer beside Hex's icon in the menu bar; the recording icon and the timer inside the menu stay (macOS)",
@@ -1274,6 +1284,8 @@ pub(super) const NEEDS: &[(&str, &str)] = &[
     ("meetings.", "meetings"),
     ("labs.meeting_shortcut", "meetings"),
     ("labs.meeting_lifecycle_events", "meetings"),
+    ("labs.meeting_diarization", "meetings"),
+    ("labs.persistent_voiceprints", "meetings"),
     ("labs.stop_any_call_recording", "meetings"),
     ("labs.meeting_api_status", "meetings"),
     ("labs.meeting_microphone_mute", "meetings"),

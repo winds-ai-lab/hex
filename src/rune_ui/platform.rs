@@ -678,6 +678,19 @@ pub(super) enum MeetingRequest {
         id: String,
         title: String,
     },
+    /// Name a remote speaker, and save their voice while Labs › Remember
+    /// meeting speakers is on.
+    RenameSpeaker {
+        id: String,
+        speaker_id: String,
+        name: String,
+    },
+    /// Save a named speaker's voice although it sounds unlike the one already
+    /// saved under that name.
+    SaveSpeakerVoice {
+        id: String,
+        speaker_id: String,
+    },
     Trash(String),
     Summarize(String),
     Reveal(crate::meeting::RevealTarget),

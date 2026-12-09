@@ -1032,6 +1032,7 @@ fn meeting_menu(state: &crate::meeting::watcher::MeetingMenuState, enabled: bool
         }
         MeetingMenuState::Transcribing { .. } => MeetingMenu {
             status: Some(tr("Transcribing meeting…").into()),
+            can_start: enabled,
             ..Default::default()
         },
     }
@@ -1560,7 +1561,7 @@ mod tests {
             ["00:00 · Image storage", "03:10 · Motion lint"]
         );
         let transcribing = meeting_menu(&MeetingMenuState::Transcribing { id: None }, true);
-        assert!(!transcribing.can_start && !transcribing.can_stop);
+        assert!(transcribing.can_start && !transcribing.can_stop);
         assert_eq!(
             transcribing.status.as_deref(),
             Some("Transcribing meeting…")

@@ -45,11 +45,12 @@ pub(crate) fn mirror(state: &mut MeetingMenuState, event: &ControllerEvent) {
                 shown.clone_from(chapters);
             }
         }
-        // The recorder holds this recording until it finishes transcribing;
-        // a recording still starting has no title to keep yet.
+        // The recorder holds this recording until its sources close; a
+        // recording still starting has no title to keep yet.
         ControllerEvent::Stopping => state.stopping_requested(),
         ControllerEvent::Transcribing => state.transcribing(),
-        ControllerEvent::Finished(_)
+        ControllerEvent::Backgrounded
+        | ControllerEvent::Finished(_)
         | ControllerEvent::Discarded(_)
         | ControllerEvent::Failed { .. } => *state = MeetingMenuState::Idle,
         ControllerEvent::Offer(..)

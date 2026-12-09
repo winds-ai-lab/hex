@@ -708,6 +708,12 @@ fn rows(ui: &Ui) -> Vec<Row> {
         }
         // Every OS's recorder reports through the same local API.
         rows.push(row(Feature::MeetingLifecycleEvents, None));
+        // Local acoustic speaker diarization and opt-in persistent voiceprints.
+        rows.push(Row {
+            note: speaker_models_note(Feature::MeetingDiarization.on(settings)),
+            ..row(Feature::MeetingDiarization, None)
+        });
+        rows.push(row(Feature::PersistentVoiceprints, None));
     }
     rows.push(row(Feature::VocabularyFiles, Some(&BOOK)));
     // macOS's menu-bar menu offers it, right under Speech Model.
@@ -1019,6 +1025,19 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows
 }
 
+/// Labs › Tell meeting speakers apart: its models download in the
+/// background while it is on.
+fn speaker_models_note(on: bool) -> Option<String> {
+    use crate::meeting::speakers::ModelsState;
+    match (on, crate::meeting::speakers::models_state()) {
+        (true, ModelsState::Downloading) => Some(tr("Downloading the speaker models…").into()),
+        (true, ModelsState::Failed) => {
+            Some(tr("The speaker models didn't download. Hex tries again in a minute.").into())
+        }
+        _ => None,
+    }
+}
+
 /// The Live text card's line when it can't show words: the selected model's
 /// own catalog flag, or a Linux speech engine explicitly set to the CPU
 /// (which never streams). `None` when nothing known would stop it, and for an
@@ -1181,6 +1200,8 @@ fn row_key(lab: Lab) -> &'static str {
         Feature::AirpodsStereo => "lab-airpods-stereo",
         Feature::MeetingLifecycleEvents => "lab-meeting-lifecycle-events",
         Feature::HorizonTyping => "lab-horizon-typing",
+        Feature::MeetingDiarization => "lab-meeting-diarization",
+        Feature::PersistentVoiceprints => "lab-persistent-voiceprints",
     }
 }
 

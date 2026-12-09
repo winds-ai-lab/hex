@@ -314,6 +314,12 @@ fn attempts(directory: &Path) -> u32 {
         .unwrap_or_else(|| u32::from(path.exists()))
 }
 
+/// Whether an earlier recovery of this meeting died and this is its last
+/// attempt, which leaves out what a transcript can do without.
+pub(super) fn last_attempt(directory: &Path) -> bool {
+    attempts(directory) >= MAX_RECOVERY_ATTEMPTS
+}
+
 fn write_attempt(directory: &Path) -> Result<()> {
     let count = attempts(directory)
         .saturating_add(1)
@@ -648,6 +654,7 @@ mod tests {
             imported: false,
             speakers: Default::default(),
             warnings: Vec::new(),
+            speaker_note: None,
         }
     }
 

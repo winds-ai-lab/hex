@@ -129,6 +129,9 @@ thread_local! {
     /// Labs › Words on screen's terms for the capture this thread is
     /// transcribing, set by [`for_capture`]; empty for a job that has none.
     static SCREEN_TERMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Names the meeting this thread is transcribing knows (calendar guests,
+    /// named speakers), set by [`for_meeting`]; empty for every other run.
+    static MEETING_TERMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Records the focused app and page, so the next dictation's transcription
@@ -171,12 +174,29 @@ pub(crate) fn for_capture<R>(terms: &[String], work: impl FnOnce() -> R) -> R {
     work()
 }
 
+/// Runs one meeting chunk's inference with the names that meeting knows. They
+/// follow the saved list, so they only fill its spare slots, and they never
+/// reach a dictation: [`transcription_entries`] reads them only outside
+/// [`for_dictation`]. A nested run restores the outside value, even on panic.
+pub(crate) fn for_meeting<R>(terms: &[String], work: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MEETING_TERMS.with(|slot| *slot.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let previous =
+        MEETING_TERMS.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), terms.to_vec()));
+    let _restore = Restore(previous);
+    work()
+}
+
 /// Saved terms come first; unique screen terms follow. Each model applies its
 /// own term and character budget after this model-independent merge.
 fn transcription_entries() -> Vec<VocabularyEntry> {
     let shared = entries();
     if !DICTATING.with(Cell::get) {
-        return shared;
+        return MEETING_TERMS.with(|terms| prioritize_screen(&shared, &terms.borrow()));
     }
     let focused = FOCUS
         .get_or_init(Default::default)
@@ -831,6 +851,68 @@ mod tests {
             for_dictation(transcription_entries),
             [entry("StaleTerm", &[]), entry("OpenCode", &["open code"])]
         );
+    }
+
+    #[test]
+    fn a_meetings_names_follow_saved_terms_and_leave_with_it() {
+        apply(
+            &[entry("OpenCode", &["open code"]), entry("Rune", &[])],
+            VocabularyBoost::Normal,
+        );
+        let names = vec!["Alice Moreno".to_string(), "rune".to_string()];
+        assert_eq!(
+            for_meeting(&names, transcription_entries),
+            [
+                entry("OpenCode", &["open code"]),
+                entry("Rune", &[]),
+                entry("Alice Moreno", &[]),
+            ]
+        );
+        assert_eq!(
+            transcription_entries(),
+            [entry("OpenCode", &["open code"]), entry("Rune", &[])]
+        );
+        let unwound =
+            std::panic::catch_unwind(|| for_meeting::<()>(&names, || panic!("chunk failed")));
+        assert!(unwound.is_err());
+        assert!(MEETING_TERMS.with(|terms| terms.borrow().is_empty()));
+    }
+
+    #[test]
+    fn a_dictation_never_hears_a_meetings_names() {
+        apply(&[entry("OpenCode", &[])], VocabularyBoost::Normal);
+        let names = vec!["Bob Lindqvist".to_string()];
+        let inside = for_meeting(&names, || for_dictation(transcription_entries));
+        assert!(inside.iter().all(|entry| entry.term != "Bob Lindqvist"));
+        let inside = for_dictation(|| for_meeting(&names, transcription_entries));
+        assert!(inside.iter().all(|entry| entry.term != "Bob Lindqvist"));
+    }
+
+    #[test]
+    fn a_meetings_names_never_displace_the_first_saved_terms() {
+        let saved: Vec<_> = (0..MAX_BIASED_TERMS)
+            .map(|index| entry(&format!("Saved{index}"), &[]))
+            .collect();
+        apply(&saved, VocabularyBoost::Normal);
+        let names = vec!["Carol Ferreira".to_string(), "Ferreira".to_string()];
+        let (terms, _) = for_meeting(&names, transcription_bias).unwrap();
+        assert_eq!(terms.len(), MAX_BIASED_TERMS);
+        assert!(
+            terms
+                .iter()
+                .zip(&saved)
+                .all(|(term, saved)| *term == saved.term)
+        );
+        assert!(!terms.iter().any(|term| term.contains("Ferreira")));
+    }
+
+    #[test]
+    fn short_common_names_from_a_meeting_are_never_contextual() {
+        apply(&[entry("OpenCode", &[])], VocabularyBoost::Normal);
+        let names = vec!["Mark".to_string(), "May".to_string(), "Alice".to_string()];
+        let (terms, options) = for_meeting(&names, transcription_bias).unwrap();
+        assert_eq!(terms, ["OpenCode", "Mark", "May", "Alice"]);
+        assert!(options.contextual_terms.is_empty());
     }
 
     #[test]

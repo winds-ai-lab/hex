@@ -106,6 +106,14 @@ pub(crate) fn follow(before: &MeetingMenuState, event: &ControllerEvent) {
     }
 }
 
+/// Publishes the failure of a meeting that finished in the background, while
+/// Labs › Meeting events for other apps is on.
+pub(crate) fn failed(id: Option<String>) {
+    if crate::labs::meeting_lifecycle_events() {
+        HUB.send(MeetingEvent::Failed(id));
+    }
+}
+
 /// The one subscriber slot, and whether it asked for lifecycle events.
 pub(crate) struct Hub {
     subscriber: Mutex<Option<(SyncSender<MeetingEvent>, bool)>>,

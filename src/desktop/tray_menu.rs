@@ -95,8 +95,8 @@ mod tray {
         Idle,
         Starting,
         Recording,
-        /// Stop was requested; the recorder finishes this meeting before it
-        /// takes another, so Record stays disabled.
+        /// Stop was requested; the recorder closes this meeting's sources
+        /// before it takes another, so Record stays disabled.
         Stopping,
         Transcribing,
     }
@@ -183,8 +183,17 @@ mod tray {
                 // The disabled states take ids of their own: some tray hosts
                 // (GNOME's AppIndicators) keep an item's disabled state when
                 // the same id comes back enabled (#1287).
+                if meetings == MeetingTray::Transcribing {
+                    menu.push(
+                        TrayItem::action("meeting-transcribing", tr("Transcribing…"))
+                            .enabled(false),
+                    );
+                }
                 menu.push(match meetings {
-                    MeetingTray::Idle => TrayItem::action("meeting-record", tr("Record meeting")),
+                    // The last meeting finishes in the background.
+                    MeetingTray::Idle | MeetingTray::Transcribing => {
+                        TrayItem::action("meeting-record", tr("Record meeting"))
+                    }
                     MeetingTray::Starting => {
                         TrayItem::action("meeting-starting", tr("Starting…")).enabled(false)
                     }
@@ -193,9 +202,6 @@ mod tray {
                     }
                     MeetingTray::Stopping => {
                         TrayItem::action("meeting-stopping", tr("Stopping…")).enabled(false)
-                    }
-                    MeetingTray::Transcribing => {
-                        TrayItem::action("meeting-transcribing", tr("Transcribing…")).enabled(false)
                     }
                 });
                 menu.push(TrayItem::action(

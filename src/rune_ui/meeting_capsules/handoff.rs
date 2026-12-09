@@ -154,6 +154,7 @@ impl MeetingCapsules {
                 | ControllerEvent::RecordingStarted { .. }
                 | ControllerEvent::Reminder { .. }
                 | ControllerEvent::Offer(..)
+                | ControllerEvent::Backgrounded
                 | ControllerEvent::Discarded(_)
                 | ControllerEvent::Failed { .. }
         ) {

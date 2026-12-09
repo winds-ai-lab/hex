@@ -34,6 +34,7 @@ mod labs;
 mod last_session;
 mod meet_app;
 mod meeting_audio_source;
+mod meeting_diarization;
 mod meeting_events;
 mod meeting_menu_bar_timer;
 mod meeting_mute;
@@ -463,6 +464,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(airpods_direct::TRANSLATIONS)
         .chain(airpods_stereo::TRANSLATIONS)
         .chain(meeting_events::TRANSLATIONS)
+        .chain(meeting_diarization::TRANSLATIONS)
         .chain(rise_and_fall::TRANSLATIONS)
         .chain(voice_remote::TRANSLATIONS)
         .chain(window_refresh::TRANSLATIONS)
@@ -1014,6 +1016,21 @@ mod tests {
             .flat_map(|feature| [feature.title(), feature.summary()])
             .chain(crate::labs::Group::ALL.map(crate::labs::Group::title));
         for english in strings {
+            assert_every_language(&table, english);
+        }
+    }
+
+    /// The Meetings pane translates what each note says, which is not a
+    /// literal at the call.
+    #[test]
+    fn every_speaker_note_has_every_language() {
+        use crate::meeting::{SpeakerNote, VoiceNote};
+        let table: std::collections::HashMap<_, _> = all_translations().copied().collect();
+        for english in SpeakerNote::ALL
+            .map(SpeakerNote::message)
+            .into_iter()
+            .chain(VoiceNote::ALL.map(VoiceNote::message))
+        {
             assert_every_language(&table, english);
         }
     }

@@ -350,10 +350,34 @@ ONNX packaging from `k2-fsa/sherpa-onnx`
 (`https://github.com/k2-fsa/sherpa-onnx`), both licensed under the Apache
 License 2.0. Hex downloads
 `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx` only while Labs ›
-Speaker names is on; it does not ship the weights, and speaker embeddings live
-only in memory for a single meeting.
+Speaker names or Labs › Tell meeting speakers apart is on; it does not ship the
+weights. Speaker embeddings live only in memory for a single meeting, unless
+Labs › Remember meeting speakers saves the voices of people you name in an
+owner-only file on this computer.
 
 License: https://www.apache.org/licenses/LICENSE-2.0
+
+## Nemotron 3 Diarization
+
+NVIDIA's Nemotron 3 Diarization, converted to GGUF and quantized by
+handy-computer. Open Model Development Weight License 1.1 (OpenMDW-1.1). Hex
+downloads `Nemotron-3-Diarization-Q8_0.gguf` from
+https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf/tree/dfb4385f5adcd8a108821404b787dbf3835b4590
+only while Labs › Tell meeting speakers apart is on; it does not ship the
+weights.
+
+License: https://openmdw.ai/license/1-1/
+
+## Pandemonium
+
+Brno University of Technology's Pandemonium (`BUT-FIT/Pandemonium`), a
+target-speaker fine-tune of NVIDIA's Parakeet TDT 0.6B v3, converted to GGUF
+and quantized to Q8_0 for Hex. Creative Commons Attribution 4.0 International
+(CC BY 4.0). Hex downloads `Pandemonium-Q8_0.gguf` only while Labs › Tell
+meeting speakers apart is on, and uses it to write each speaker's words where
+people talk over each other; it does not ship the weights.
+
+License: https://creativecommons.org/licenses/by/4.0/legalcode.en
 
 ## Compiled Rust And Native Third-Party Components
 

@@ -666,6 +666,11 @@ pub(super) const SCENES: &[Scene] = &[
         *ui = mac_fixture();
         ui.pane = Pane::Meetings;
     }),
+    ("meetings-speakers", |ui| {
+        *ui = mac_fixture();
+        ui.pane = Pane::Meetings;
+        ui.meetings = meetings::MeetingsPane::speakers_fixture();
+    }),
     ("meetings-settings", |ui| {
         *ui = mac_fixture();
         ui.meetings.view = meetings::View::Settings;

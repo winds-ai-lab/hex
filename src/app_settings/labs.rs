@@ -307,6 +307,13 @@ pub struct LabsSettings {
     /// Slack, and names remote speakers (Windows; Labs › Google Meet
     /// speaker names).
     pub meet_app_speaker_names: bool,
+    /// Separate remote speakers in meeting transcripts by voice using a local
+    /// diarization model (every OS; Labs › Tell meeting speakers apart).
+    pub meeting_diarization: bool,
+    /// Save voiceprints of meeting speakers in an owner-only file, so that Hex
+    /// can recognize or suggest the named ones in later meetings (every OS;
+    /// Labs › Remember meeting speakers). Off, none is read or written.
+    pub persistent_voiceprints: bool,
     /// The local API names the meeting being recorded in `hex status` and
     /// streams its start, stop, transcribing, discard, and failure on
     /// `GET /meetings/events?events=lifecycle` (every OS; Labs › Meeting
@@ -686,6 +693,8 @@ impl Default for LabsSettings {
             meeting_microphone_mute: false,
             hide_meeting_menu_bar_timer: false,
             meet_app_speaker_names: false,
+            meeting_diarization: false,
+            persistent_voiceprints: false,
             meeting_lifecycle_events: false,
             meeting_audio_source: false,
             meeting_audio_source_choice: crate::meeting::audio_source::SourceChoice::All,
@@ -708,6 +717,15 @@ mod tests {
 
     /// An older settings file has no `hud_bottom_gap`, and the struct's
     /// default supplies the fixed 24 pt.
+    #[test]
+    fn a_saved_file_with_the_retired_voiceprint_switch_loads() {
+        let labs: LabsSettings = serde_json::from_str(
+            r#"{"persistent_voiceprints":true,"persistent_voiceprints_auto_assign":true}"#,
+        )
+        .unwrap();
+        assert!(labs.persistent_voiceprints);
+    }
+
     #[test]
     fn a_saved_file_without_the_hud_gap_keeps_the_fixed_default() {
         let labs: LabsSettings = serde_json::from_str(r#"{"notch_indicator":true}"#).unwrap();

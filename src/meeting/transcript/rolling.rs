@@ -336,18 +336,17 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
 pub(super) fn run_rolling(
     directory: &Path,
     selection: &TranscriptionSelection,
+    terms: Vec<String>,
     receiver: Receiver<AudioPacket>,
     incomplete: &[AtomicBool; 2],
     names: LiveNames,
     floor_transitions: FloorTransitions,
 ) -> RollingOutcome {
     crate::transcription::background_priority::deprioritize_background_thread();
-    let mut worker = RollingWorker::with_floor_transitions(
-        directory,
-        ChunkModel::new(selection.clone()),
-        names,
-        floor_transitions,
-    );
+    let mut model = ChunkModel::new(selection.clone());
+    model.set_terms(terms);
+    let mut worker =
+        RollingWorker::with_floor_transitions(directory, model, names, floor_transitions);
     loop {
         let mut disconnected = false;
         loop {

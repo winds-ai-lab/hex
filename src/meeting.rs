@@ -78,10 +78,11 @@ mod retention;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) mod runtime;
 pub(crate) mod seen_calls;
-mod speakers;
+pub(crate) mod speakers;
 pub(crate) mod sweep;
 mod transcript;
 mod turn;
+mod vocabulary;
 mod warning;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod watcher;
@@ -109,9 +110,11 @@ pub use recording::recording;
 #[cfg(test)]
 pub use retention::audio_expired;
 pub use retention::{expire, expire_audio, list, retention_for};
-pub use speakers::{Label, Labels, SpeakerName, Speakers, Tracks};
 #[cfg(test)]
-pub use speakers::{NameSource, SpeakerId};
+pub use speakers::SpeakerId;
+pub use speakers::{
+    Label, Labels, NameSource, SpeakerName, SpeakerNote, Speakers, Tracks, VoiceNote,
+};
 pub use transcript::{TranscriptReader, final_progress};
 pub use turn::coalesce_transcript;
 pub use warning::TrackWarning;
@@ -321,6 +324,9 @@ pub struct MeetingManifest {
     /// skipped chunks that could not be decoded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// What kept its speakers from being told apart (Labs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_note: Option<SpeakerNote>,
 }
 
 impl MeetingManifest {
@@ -532,6 +538,7 @@ pub fn record(
         imported: false,
         speakers: Speakers::default(),
         warnings: Vec::new(),
+        speaker_note: None,
     };
     set_title_source(&mut manifest, title_source);
     write_manifest(&meeting_dir, &manifest)?;
@@ -549,6 +556,7 @@ pub fn record(
         let mut rolling = transcript::Rolling::start(
             meeting_dir.clone(),
             transcription_selection.clone(),
+            vocabulary::terms(&manifest),
             speakers::LiveNames::handing_to(live_speakers.clone()),
         );
         let rolling_feed = rolling.feed();
@@ -909,12 +917,14 @@ fn transcribe(
     manifest.warnings = final_transcript.warnings;
     // Labs › Speaker names: the lines and the manifest's table, from what
     // the speaker reader saved beside the recording.
-    let transcript = speakers::name_transcript_timed(
+    let (transcript, entry_words) = speakers::name_transcript_timed(
         directory,
         manifest,
         final_transcript.entries,
         &final_transcript.words,
     );
+    // Labs › Tell meeting speakers apart.
+    let transcript = speakers::finalize_diarization(directory, manifest, transcript, &entry_words)?;
     // Transcription takes a while; the headings use a rename made meanwhile.
     keep_rename(directory, manifest);
     publish_transcript_files(directory, manifest, &transcript)?;
@@ -1211,6 +1221,18 @@ pub fn rename(id: &str, title: &str) -> Result<MeetingManifest> {
     rename_meeting(&root()?.join(id), title)
 }
 
+/// Names a remote speaker in a saved meeting, and learns their voice while
+/// Labs › Remember meeting speakers is on.
+pub fn rename_speaker(id: &str, speaker: &str, name: &str) -> Result<()> {
+    speakers::rename_from_app(&root()?.join(id), speaker, name)
+}
+
+/// Saves a named speaker's voice although it sounds unlike the one already
+/// saved under that name.
+pub fn save_speaker_voice(id: &str, speaker: &str) -> Result<()> {
+    speakers::save_voice_from_app(&root()?.join(id), speaker)
+}
+
 fn rename_meeting(directory: &Path, title: &str) -> Result<MeetingManifest> {
     rename_meeting_with(
         directory,
@@ -1345,7 +1367,7 @@ fn recover_final_publication(directory: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_manifest(directory: &Path) -> Result<MeetingManifest> {
+pub(crate) fn read_manifest(directory: &Path) -> Result<MeetingManifest> {
     let path = directory.join("manifest.json");
     let data = fs::read(&path).wrap_err_with(|| format!("could not read {}", path.display()))?;
     serde_json::from_slice(&data).wrap_err("could not decode meeting manifest")

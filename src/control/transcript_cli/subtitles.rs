@@ -38,7 +38,7 @@ pub(super) fn render_subtitles<'a>(
     }
     let mut number = 0_usize;
     for entry in entries {
-        let text = cue_text(&entry.text);
+        let text = cue_text(&entry.display_text());
         if text.is_empty() {
             continue;
         }

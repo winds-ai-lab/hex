@@ -1905,6 +1905,37 @@ fn meetings_rename_from_the_title_field() {
 }
 
 #[test]
+fn speakers_are_confirmed_named_and_saved_anyway() {
+    let mut rt = runtime("meetings-speakers", true, PANE_SIZE);
+    tap(&mut rt, "confirm-speaker-s1-0");
+    tap(&mut rt, "save-voice-s2");
+    tap(&mut rt, "rename-speaker-s3");
+    rt.state.meetings.speaker_name = TextEdit::new("Dana");
+    refresh(&mut rt);
+    tap(&mut rt, "speaker-save");
+    let named = |speaker: &str, name: &str| {
+        PlatformRequest::Meeting(MeetingRequest::RenameSpeaker {
+            id: "preview-notes".into(),
+            speaker_id: speaker.into(),
+            name: name.into(),
+        })
+    };
+    assert_eq!(
+        asked(&rt),
+        [
+            named("s1", "Alice Moreno"),
+            PlatformRequest::Meeting(MeetingRequest::SaveSpeakerVoice {
+                id: "preview-notes".into(),
+                speaker_id: "s2".into(),
+            }),
+            named("s3", "Dana"),
+        ]
+    );
+    assert!(rt.find("confirm-speaker-s1-0").is_none());
+    assert!(rt.find("save-voice-s2").is_none());
+}
+
+#[test]
 fn deleting_a_meeting_takes_the_menu_then_a_confirmation() {
     let mut rt = runtime("meetings", true, PANE_SIZE);
     tap(&mut rt, "meeting-more");
@@ -2512,6 +2543,7 @@ fn platform_goldens() {
     check_golden("meetings-actions", true, PANE_SIZE);
     check_golden("meetings-delete", false, PANE_SIZE);
     check_golden("meetings-rename", true, PANE_SIZE);
+    check_golden("meetings-speakers", false, PANE_SIZE);
     check_golden("meetings-empty", false, PANE_SIZE);
     check_golden("meetings-calls", true, PANE_SIZE);
     check_golden("meetings-calls", false, PANE_SIZE);

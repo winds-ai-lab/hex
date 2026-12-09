@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::super::fbank::SAMPLE_RATE;
 
-pub(super) struct WavSpanReader {
+pub(in super::super) struct WavSpanReader {
     file: File,
     offset_ms: u64,
     data_offset: u64,
@@ -23,7 +23,7 @@ enum SampleKind {
 }
 
 impl WavSpanReader {
-    pub(super) fn open(path: &Path) -> Option<Self> {
+    pub(in super::super) fn open(path: &Path) -> Option<Self> {
         let mut file = File::open(path).ok()?;
         let file_len = file.metadata().ok()?.len();
         if file_len < 44 {
@@ -95,7 +95,7 @@ impl WavSpanReader {
         None
     }
 
-    pub(super) fn covers_ms(&self, end_ms: u64) -> bool {
+    pub(in super::super) fn covers_ms(&self, end_ms: u64) -> bool {
         end_ms.checked_sub(self.offset_ms).is_some_and(|end| {
             (end as usize).saturating_mul(SAMPLE_RATE / 1_000) <= self.total_frames
         })
@@ -106,7 +106,11 @@ impl WavSpanReader {
 
     /// Reads `[start_ms, end_ms)` mono samples (capped to a centered 12 s window
     /// on multi-minute turns) and whether `end_ms` was fully covered on disk.
-    pub(super) fn read_range_ms(&mut self, start_ms: u64, end_ms: u64) -> Option<(Vec<f32>, bool)> {
+    pub(in super::super) fn read_range_ms(
+        &mut self,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Option<(Vec<f32>, bool)> {
         let Some(end_ms) = end_ms.checked_sub(self.offset_ms) else {
             return Some((Vec::new(), false));
         };
@@ -126,6 +130,37 @@ impl WavSpanReader {
             s_frame = mid - max_frames / 2;
             e_frame = s_frame + max_frames;
         }
+        Some((self.read_frames(s_frame, e_frame)?, complete))
+    }
+
+    /// Where the track ends on the meeting clock.
+    pub(in super::super) fn end_ms(&self) -> u64 {
+        self.offset_ms + (self.total_frames / (SAMPLE_RATE / 1_000)) as u64
+    }
+
+    /// Exactly `[start_ms, end_ms)` on the meeting clock, uncapped, with
+    /// silence wherever the track has no audio.
+    pub(in super::super) fn read_exact_ms(
+        &mut self,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Option<Vec<f32>> {
+        let frames_per_ms = SAMPLE_RATE / 1_000;
+        let wanted = (end_ms.saturating_sub(start_ms) as usize) * frames_per_ms;
+        let frame_at = |ms: u64| {
+            ((ms.saturating_sub(self.offset_ms) as usize) * frames_per_ms).min(self.total_frames)
+        };
+        let lead = (self.offset_ms.saturating_sub(start_ms) as usize * frames_per_ms).min(wanted);
+        let (s_frame, e_frame) = (frame_at(start_ms), frame_at(end_ms));
+        let mut samples = vec![0.0; lead];
+        if e_frame > s_frame {
+            samples.extend(self.read_frames(s_frame, e_frame)?);
+        }
+        samples.resize(wanted, 0.0);
+        Some(samples)
+    }
+
+    fn read_frames(&mut self, s_frame: usize, e_frame: usize) -> Option<Vec<f32>> {
         let frames = e_frame - s_frame;
         let bytes_per_sample = match self.sample_kind {
             SampleKind::Float32 => 4usize,
@@ -151,11 +186,11 @@ impl WavSpanReader {
                 .map(|f| i16::from_le_bytes(f[0]) as f32 / 32_768.0)
                 .collect(),
         };
-        Some((samples, complete))
+        Some(samples)
     }
 }
 
-fn track_offset(path: &Path) -> u64 {
+pub(in super::super) fn track_offset(path: &Path) -> u64 {
     let Some(directory) = path.parent() else {
         return 0;
     };

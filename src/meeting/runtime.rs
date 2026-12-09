@@ -229,6 +229,7 @@ fn follow(event: &ControllerEvent, window: &rune::AppHandle<Ui>) {
         | ControllerEvent::Chapters(_)
         | ControllerEvent::Stopping
         | ControllerEvent::Transcribing
+        | ControllerEvent::Backgrounded
         | ControllerEvent::Offer(..)
         | ControllerEvent::OfferWithdrawn(_)
         | ControllerEvent::Reminder { .. }

@@ -720,8 +720,7 @@ fn file_name(path: &Path) -> String {
 }
 
 fn passages(manifest: &MeetingManifest, entries: &[TranscriptEntry]) -> Vec<Passage> {
-    let speech =
-        |turn: &TranscriptEntry| PassageKind::Speech(manifest.labels().of(turn).to_string());
+    let labels = manifest.labels();
     let mut passages = coalesce_with_options(
         entries.iter().cloned(),
         TurnOptions {
@@ -731,7 +730,13 @@ fn passages(manifest: &MeetingManifest, entries: &[TranscriptEntry]) -> Vec<Pass
     )
     .turns
     .into_iter()
-    .map(|turn| Passage::new(speech(&turn), turn.start_ms, turn.text))
+    .map(|turn| {
+        let mut speaker = labels.of(&turn).to_string();
+        if turn.quality.is_some() {
+            speaker.push_str(" [overlap]");
+        }
+        Passage::new(PassageKind::Speech(speaker), turn.start_ms, turn.text)
+    })
     .collect::<Vec<_>>();
     if let Some(notes) = &manifest.notes {
         let text = format!("{}. {}", notes.title.trim(), notes.summary.trim());
@@ -1858,16 +1863,9 @@ fn render_transcript(meeting: &Meeting, window: TranscriptWindow, now_ms: u64) -
             None => String::new(),
         }
     );
-    for turn in &turns {
-        let _ = writeln!(
-            output,
-            "[{} · {}] {}: {}",
-            format_duration(turn.start_ms),
-            clock_seconds(meeting.start_ms() + turn.start_ms),
-            meeting.manifest.labels().of(turn),
-            turn.text
-        );
-    }
+    super::markdown::write_transcript_turns(&mut output, &turns, meeting.manifest.labels(), |ms| {
+        clock_seconds(meeting.start_ms() + ms)
+    });
     match next {
         Some(cursor) => {
             let _ = writeln!(

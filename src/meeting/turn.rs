@@ -64,6 +64,7 @@ pub(crate) fn coalesce_with_options(
         let can_merge = turns.last().is_some_and(|turn| {
             turn.source == entry.source
                 && turn.speaker == entry.speaker
+                && turn.quality == entry.quality
                 && entry.start_ms.saturating_sub(turn.end_ms) <= TURN_GAP_MS
                 && options
                     .max_words
@@ -308,5 +309,17 @@ mod tests {
             "We should finish the rollout because the client needs GitHub webhooks by Monday and I'm on call. So let's test staging. Also check logs Before launch."
         );
         assert_eq!(turns[1].text, "Sounds good.");
+    }
+
+    #[test]
+    fn coalesce_does_not_merge_across_differing_quality_tags() {
+        let mut normal = entry(MeetingSource::System, 0, 2_000, "Sounds good.");
+        let mut overlap = entry(MeetingSource::System, 2_100, 3_000, "Okay, perfect.");
+        overlap.quality = Some(crate::meeting::entry::TranscriptQuality::Overlap);
+        normal.speaker = None;
+        let turns = coalesce_transcript([normal, overlap]);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].display_text(), "Sounds good.");
+        assert_eq!(turns[1].display_text(), "[overlap] Okay, perfect.");
     }
 }

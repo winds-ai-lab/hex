@@ -1082,6 +1082,32 @@
       ],
       "summary": "Type dictations into Omnissa Horizon one key at a time instead of pasting, for sessions that block the clipboard",
       "title": "Type into Omnissa Horizon"
+    },
+    {
+      "added": "2026-12-05",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "meeting-diarization",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Separate remote speakers in meeting transcripts by voice using a local model",
+      "title": "Tell meeting speakers apart"
+    },
+    {
+      "added": "2026-12-05",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "persistent-voiceprints",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Save the voiceprints of people you name in your meetings on this computer, and recognize or suggest them in later meetings",
+      "title": "Remember meeting speakers"
     }
   ]
 }

@@ -32,6 +32,7 @@ mod fixture;
 pub(in crate::rune_ui) mod radar_terms;
 mod selection;
 mod setup;
+mod speakers;
 
 use detail::*;
 
@@ -128,6 +129,17 @@ impl Transcript {
     }
 }
 
+/// One remote speaker in a meeting's speaker table, with any ranked
+/// voiceprint suggestions for 1-click confirmation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SpeakerItem {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) suggested: Vec<String>,
+    /// Why their voice was not saved when the user named them.
+    pub(super) voice_note: Option<crate::meeting::VoiceNote>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Meeting {
     pub(super) id: String,
@@ -160,6 +172,11 @@ pub(super) struct Meeting {
     /// Imported from an audio file (Labs › Import audio): its one track is
     /// labelled Speaker.
     pub(super) imported: bool,
+    /// Remote speakers named or separated in this meeting (call-app rings,
+    /// diarization, or voiceprints).
+    pub(super) speakers: Vec<SpeakerItem>,
+    /// What kept its speakers from being told apart.
+    pub(super) speaker_note: Option<crate::meeting::SpeakerNote>,
     /// How long it is kept once finished, as `MeetingRetention::label`;
     /// `None` when it is kept for good.
     pub(super) kept_for: Option<&'static str>,
@@ -262,6 +279,9 @@ pub(super) struct MeetingsPane {
     pub(super) selected: Option<String>,
     pub(super) renaming: Option<String>,
     pub(super) rename: TextEdit,
+    /// The `(meeting_id, speaker_id)` whose display name is being edited.
+    pub(super) renaming_speaker: Option<(String, String)>,
+    pub(super) speaker_name: TextEdit,
     pub(super) delete_armed: Option<String>,
     /// The selected transcript lines (Labs › Delete transcript lines).
     pub(super) selection: selection::Selection,
@@ -334,8 +354,13 @@ impl MeetingsPane {
         let active = meetings.iter().find(|meeting| meeting.status.is_active());
         let previous = self.active().map(|meeting| meeting.id.clone());
         if let Some(active) = active {
-            self.start_pending = false;
-            if previous.as_deref() != Some(active.id.as_str()) {
+            // A transcribing meeting is the last one, not the one starting.
+            self.start_pending &= active.status == Status::Transcribing;
+            // One left transcribing once a later meeting ended never takes the
+            // selection from what is being read.
+            if previous.as_deref() != Some(active.id.as_str())
+                && (active.status != Status::Transcribing || self.selected.is_none())
+            {
                 self.select(active.id.clone());
             }
         }
@@ -540,7 +565,6 @@ fn recording_action(ui: &Ui, p: Paint) -> El {
     let active = pane.active();
     let action = match active.map(|meeting| meeting.status) {
         _ if pane.stop_pending => busy(tr("Finalizing…")),
-        Some(Status::Transcribing) => busy(tr("Finalizing…")),
         Some(Status::Starting) => busy(tr("Starting…")),
         // Recording is a state, not the screen's main action.
         Some(Status::Recording) => row()

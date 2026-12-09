@@ -828,26 +828,36 @@ fn apply_notes_to_export(
 }
 
 /// Rewrites the whole user-facing Markdown copy from the current manifest
-/// and `entries` after transcript lines were deleted. Only a copy Hex still
-/// wrote is touched: a file the user edited, or one with no recorded hash,
-/// is left alone. The transcript edit clears notes and chapters first, so
-/// the new document has none of their old text.
+/// and `entries` after transcript lines were deleted or speakers named. Only a
+/// copy Hex still wrote is touched: a file the user edited, or one with no
+/// recorded hash, is left alone, which this returns false for. A transcript
+/// edit clears notes and chapters first, so the new document has none of
+/// their old text.
 pub(super) fn rewrite_export_transcript(
     manifest: &mut MeetingManifest,
     entries: &[TranscriptEntry],
-) -> Result<()> {
+) -> Result<bool> {
     let Some(path) = manifest.export_path.clone().filter(|path| path.exists()) else {
-        return Ok(());
+        return Ok(true);
     };
     let mut written = manifest.export_sha256.clone();
-    super::write::markdown::rewrite(
+    let outcome = super::write::markdown::rewrite(
         &path,
         &mut written,
         super::write::markdown::RewritePolicy::WholeFileIfOwned,
-        |_| super::markdown::render_document(manifest, entries),
+        |_| {
+            let document = super::markdown::render_document(manifest, entries);
+            match &manifest.notes {
+                Some(notes) => {
+                    let title = super::display_title(manifest);
+                    apply_notes(&document, &title, &title, &render_notes_block(notes))
+                }
+                None => document,
+            }
+        },
     )?;
     manifest.export_sha256 = written;
-    Ok(())
+    Ok(outcome != super::write::markdown::RewriteOutcome::NotOwned)
 }
 
 /// Merge only Hex's known sections. The shared writer rechecks observed

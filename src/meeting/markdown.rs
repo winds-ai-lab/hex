@@ -22,15 +22,50 @@ pub fn render_turns_markdown<'a>(
         .join("\n\n")
 }
 
+/// One-line legend printed once at the top of a transcript whenever any line
+/// is marked [overlap].
+pub(super) const QUALITY_LEGEND: &str =
+    "_Note: [overlap] marks speech separated from overlapping voices._";
+
+pub(super) fn write_transcript_turns(
+    out: &mut String,
+    turns: &[TranscriptEntry],
+    labels: Labels<'_>,
+    mut clock_at: impl FnMut(u64) -> String,
+) {
+    use std::fmt::Write as _;
+    if turns.iter().any(|t| t.quality.is_some()) {
+        let _ = writeln!(out, "{QUALITY_LEGEND}");
+    }
+    for turn in turns {
+        let _ = writeln!(
+            out,
+            "[{} · {}] {}: {}",
+            format_duration(turn.start_ms),
+            clock_at(turn.start_ms),
+            labels.of(turn),
+            turn.display_text()
+        );
+    }
+}
+
 /// Coalesces raw transcript entries and renders them as speaker-turn
 /// Markdown, each turn under what `labels` calls it.
 pub fn transcript_markdown_with(entries: &[TranscriptEntry], labels: Labels<'_>) -> String {
     let turns = coalesce_transcript(entries.iter().cloned());
-    render_turns_markdown(
+    let has_quality = turns.iter().any(|turn| turn.quality.is_some());
+    let displayed: Vec<_> = turns.iter().map(TranscriptEntry::display_text).collect();
+    let body = render_turns_markdown(
         turns
             .iter()
-            .map(|turn| (labels.of(turn), turn.start_ms, turn.text.as_str())),
-    )
+            .zip(displayed.iter())
+            .map(|(turn, text)| (labels.of(turn), turn.start_ms, text.as_ref())),
+    );
+    if has_quality && !body.is_empty() {
+        format!("{QUALITY_LEGEND}\n\n{body}")
+    } else {
+        body
+    }
 }
 
 /// Coalesces raw transcript entries for `manifest` and renders them as
@@ -67,7 +102,7 @@ pub(super) fn folder_line(labels: Labels<'_>, entry: &TranscriptEntry) -> String
         "**{} {}**  {}",
         format_duration(entry.start_ms),
         labels.of(entry),
-        entry.text
+        entry.display_text()
     )
 }
 

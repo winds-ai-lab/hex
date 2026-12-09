@@ -2,7 +2,9 @@
 //! without, and one that failed, plus variants with more call services and
 //! live chapters.
 
-use super::{Chapter, Meeting, MeetingsPane, Status, Transcript, Turn, transcript_markdown};
+use super::{
+    Chapter, Meeting, MeetingsPane, SpeakerItem, Status, Transcript, Turn, transcript_markdown,
+};
 
 impl MeetingsPane {
     /// One recording, one with notes, one without, and one that failed.
@@ -85,6 +87,8 @@ impl MeetingsPane {
                 transcript: Transcript::loaded(Vec::new()),
                 chapters: Vec::new().into(),
                 imported: false,
+                speakers: Vec::new(),
+                speaker_note: None,
                 kept_for: Some("7 days"),
             };
         // Clock times as real Hex shows them in the scene's language.
@@ -142,6 +146,36 @@ impl MeetingsPane {
             selected: Some("preview-notes".into()),
             ..Self::default()
         }
+    }
+
+    /// The notes meeting after its speakers were told apart (Labs): one
+    /// suggested, one named whose voice was not saved, and a crowded call.
+    pub(in crate::rune_ui) fn speakers_fixture() -> Self {
+        let mut pane = Self::fixture();
+        let speaker = |id: &str, name: &str, suggested: &[&str], voice_note| SpeakerItem {
+            id: id.into(),
+            name: name.into(),
+            suggested: suggested.iter().map(|name| (*name).into()).collect(),
+            voice_note,
+        };
+        let meeting = &mut pane.meetings[1];
+        meeting.speaker_note = Some(crate::meeting::SpeakerNote::TooManyVoices);
+        meeting.speakers = vec![
+            speaker(
+                "s1",
+                "Speaker 1",
+                &["Alice Moreno", "Bob Ito", "Dana Lindqvist"],
+                None,
+            ),
+            speaker(
+                "s2",
+                "Carol Ferreira",
+                &[],
+                Some(crate::meeting::VoiceNote::SoundsDifferent),
+            ),
+            speaker("s3", "Unidentified voice 1", &[], None),
+        ];
+        pane
     }
 
     /// The fixture with recordings from more call services: a Zoom call, a

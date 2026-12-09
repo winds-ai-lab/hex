@@ -131,6 +131,7 @@ pub(crate) fn import(source: &Path) -> Result<MeetingManifest> {
             imported: true,
             speakers: Default::default(),
             warnings: Vec::new(),
+            speaker_note: None,
         };
         let system_path = directory.join("system.wav");
         fs::rename(&decoded, &system_path).wrap_err("could not keep the imported audio")?;

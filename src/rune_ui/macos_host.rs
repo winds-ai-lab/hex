@@ -642,6 +642,16 @@ impl MacHost {
             MeetingRequest::Rename { id, title } => crate::meeting::rename(&id, &title)
                 .map(|_| ())
                 .map_err(|error| format!("{error:#}")),
+            MeetingRequest::RenameSpeaker {
+                id,
+                speaker_id,
+                name,
+            } => crate::meeting::rename_speaker(&id, &speaker_id, &name)
+                .map_err(|error| format!("{error:#}")),
+            MeetingRequest::SaveSpeakerVoice { id, speaker_id } => {
+                crate::meeting::save_speaker_voice(&id, &speaker_id)
+                    .map_err(|error| format!("{error:#}"))
+            }
             MeetingRequest::Trash(id) => {
                 crate::meeting::trash(&id).map_err(|error| format!("{error:#}"))
             }

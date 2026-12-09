@@ -90,6 +90,19 @@ pub fn meet_app_speaker_names() -> bool {
     feature_on(Feature::MeetAppSpeakerNames)
 }
 
+/// Labs › Tell meeting speakers apart: separate remote speakers in finished
+/// meeting transcripts using a local diarization model (every OS).
+pub fn meeting_diarization() -> bool {
+    feature_on(Feature::MeetingDiarization)
+}
+
+/// Labs › Remember meeting speakers: save owner-only voiceprints on this
+/// computer when naming speakers and recognize or suggest them in later
+/// meetings (every OS).
+pub fn persistent_voiceprints() -> bool {
+    feature_on(Feature::PersistentVoiceprints)
+}
+
 /// Labs › Hide meeting timer in menu bar: while a meeting records on macOS,
 /// omit the elapsed-time text beside Hex's recording icon in the menu bar
 /// (read on each status-item refresh, so toggling takes effect at once).

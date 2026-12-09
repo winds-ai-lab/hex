@@ -41,13 +41,12 @@ pub(crate) fn plan(
         (MeetingMenuState::Starting { stopping: false }, false) => Err(ControlReply::unchanged(
             "A meeting recording is already starting",
         )),
-        (MeetingMenuState::Transcribing { .. }, false) => Err(ControlReply::error(
-            "busy",
-            "the last meeting is still transcribing; try again when it finishes",
-        )),
-        (MeetingMenuState::Idle, false) => Ok(MeetingRequest::Start {
-            title: title.filter(|title| !title.trim().is_empty()),
-        }),
+        // A transcribing meeting finishes in the background.
+        (MeetingMenuState::Idle | MeetingMenuState::Transcribing { .. }, false) => {
+            Ok(MeetingRequest::Start {
+                title: title.filter(|title| !title.trim().is_empty()),
+            })
+        }
         (MeetingMenuState::Idle, true) => Err(ControlReply::unchanged("No meeting is recording")),
         (MeetingMenuState::Transcribing { .. }, true) => Err(ControlReply::unchanged(
             "The meeting is already transcribing",
@@ -84,18 +83,18 @@ fn check_expected(state: &MeetingMenuState, expected: &str) -> Result<(), Contro
     }
 }
 
-/// `record` while the recorder finishes with the last meeting.
+/// `record` while the recorder closes the last meeting's sources.
 fn stopping_busy() -> ControlReply {
     ControlReply::error(
         "busy",
-        "the last meeting is stopping; a new recording can start once it finishes transcribing",
+        "the last meeting is stopping; a new recording can start once it is transcribing",
     )
 }
 
 /// The recorder as `hex status` reports it. `stopping` is a meeting whose
 /// stop is under way — a recording, or one still starting — and it turns
-/// `transcribing` or `idle` once the recorder finishes with it; only then
-/// can a new recording start.
+/// `transcribing` or `idle` once its sources are closed; only then can a new
+/// recording start.
 pub(crate) fn report(state: &MeetingMenuState) -> MeetingReport {
     report_with(
         state,
@@ -261,17 +260,16 @@ mod tests {
             ),
             "unchanged"
         );
+        // The transcribing meeting finishes in the background.
         assert_eq!(
-            code(
-                &plan(
-                    &MeetingMenuState::Transcribing { id: None },
-                    false,
-                    None,
-                    None
-                )
-                .unwrap_err()
-            ),
-            "busy"
+            plan(
+                &MeetingMenuState::Transcribing { id: None },
+                false,
+                None,
+                None
+            )
+            .unwrap(),
+            MeetingRequest::Start { title: None }
         );
     }
 
